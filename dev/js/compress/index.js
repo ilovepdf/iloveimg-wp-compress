@@ -334,7 +334,13 @@ export function compressAll( event ) {
 
 	var nonce = window.iloveimgCompress ? iloveimgCompress.nonce : '';
 
-	jQuery( 'button#iloveimg_allcompress' ).attr( 'disabled', 'disabled' );
+	// REQ-11: mirror watermarkAll — add is-processing at run start so the SCSS
+	// opacity-0.85/cursor-default rule activates for the duration of the batch.
+	jQuery( 'button#iloveimg_allcompress' ).attr( 'disabled', 'disabled' ).addClass( 'is-processing' );
+	// REQ-08: reset the fill overlay to 0% so each new run starts without a stale 100%.
+	jQuery( 'button#iloveimg_allcompress .iloveimg-compress-all__percent' ).css( 'width', '0%' );
+	// Also clear any finished state left over from a previous run.
+	jQuery( 'button#iloveimg_allcompress' ).removeClass( 'is-finished' );
 	notifiedIds.clear();
 
 	// --- Progress banner ---
@@ -371,6 +377,10 @@ export function compressAll( event ) {
 	function onProgress( progress ) {
 		/* translators: %1$d: current file number, %2$d: total file count */
 		bannerP.textContent = sprintf( __( 'Compressing file %1$d of %2$d', 'iloveimg' ), progress.done, progress.total );
+		// REQ-02: grow the fill overlay proportionally after each file settles.
+		// jQuery on a missing element is a no-op, so this is safe when the DOM scaffold is absent.
+		var pct = progress.total > 0 ? Math.round( progress.done / progress.total * 100 ) : 0;
+		jQuery( 'button#iloveimg_allcompress .iloveimg-compress-all__percent' ).css( 'width', pct + '%' );
 	}
 
 	function onFileStart( id ) {
@@ -403,6 +413,12 @@ export function compressAll( event ) {
 		onFileStart: onFileStart,
 		onFileDone:  onFileDone,
 	} ).then( function ( result ) {
+		// REQ-04: force fill to 100% and apply the finished state, mirroring watermark's .is-finished toggle.
+		jQuery( 'button#iloveimg_allcompress .iloveimg-compress-all__percent' ).css( 'width', '100%' );
+		// REQ-11: remove is-processing before adding is-finished so the finished state isn't dimmed
+		// (mirrors watermarkAll which removes is-processing when adding is-finished).
+		jQuery( 'button#iloveimg_allcompress' ).removeClass( 'is-processing' ).addClass( 'is-finished' );
+
 		if ( banner.parentNode ) {
 			banner.parentNode.removeChild( banner );
 		}
@@ -425,6 +441,14 @@ export function compressAll( event ) {
 		if ( banner.parentNode ) {
 			banner.parentNode.removeChild( banner );
 		}
+		// REQ-12: re-enable the button so the user can retry without reloading the page
+		// (mirrors the watermarkAll catch recovery pattern).
+		// REQ-11: also remove is-processing so the button returns to its normal appearance.
+		jQuery( 'button#iloveimg_allcompress' )
+			.removeAttr( 'disabled' )
+			.removeClass( 'is-finished' )
+			.removeClass( 'is-processing' );
+		jQuery( 'button#iloveimg_allcompress .iloveimg-compress-all__percent' ).css( 'width', '0%' );
 		showAdminNotice( __( 'An unexpected error occurred. Please reload and try again.', 'iloveimg' ), 'error' );
 	} );
 }
