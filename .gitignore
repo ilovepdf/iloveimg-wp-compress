@@ -1,16 +1,11 @@
-# Node/composer artifact files
+# Node/composer artifact files — vendor/ is built by CI from committed lockfiles
 node_modules/
-vendor/*
-!/vendor/autoload.php
-!/vendor/composer/
-!/vendor/ilovepdf/
-!/vendor/guzzlehttp/
-!/vendor/ralouphie/
-!/vendor/symfony/
-!/vendor/firebase/
-!/vendor/psr/
-composer.lock
-package-lock.json
+vendor/
+# Lockfiles are committed: CI (npm ci, composer audit --locked) depends on them
+
+# Environment / secrets
+.env
+.env*
 
 # Compiled Java class files
 *.class

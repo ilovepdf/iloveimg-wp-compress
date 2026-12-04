@@ -13,3 +13,9 @@ gulpfile.mjs
 jsconfig.json
 *.log
 *.zip
+
+# Environment / secrets
+.env
+.env*
+
+assets/**/*.map
