@@ -1,6 +1,7 @@
 # Node/composer artifact files — vendor/ is built by CI from committed lockfiles
 node_modules/
 vendor/
+dist/
 # Lockfiles are committed: CI (npm ci, composer audit --locked) depends on them
 
 # Environment / secrets

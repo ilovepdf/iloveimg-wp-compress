@@ -5,7 +5,8 @@
   "main": "index.js",
   "scripts": {
     "dev": "cross-env NODE_ENV=development gulp",
-    "build": "cross-env NODE_ENV=production gulp"
+    "build": "cross-env NODE_ENV=production gulp",
+    "package:local": "node .github/scripts/package-local.mjs"
   },
   "author": "ilovepdf",
   "license": "ISC",
