@@ -62,9 +62,14 @@ We comply with the European Data Privacy Regulation (GDPR). All uploaded files a
 
 ## Development setup
 
-The `vendor/` directory is committed in production mode (no dev dependencies in the autoloader).
+**`vendor/` and the compiled assets (`assets/css/app.min.css`, `assets/js/main.min.js`) are NOT committed to the repository.** CI builds them from the committed lockfiles and ships exactly that artifact — what is tested is what ships.
 
-- **Local development**: run `composer install` to get all dependencies (including dev tools), then `composer run autoload-dev` to restore a full autoloader with dev packages.
-- **Before committing `vendor/`**: run `composer run autoload-prod` (alias for `composer dump-autoload --no-dev`) to regenerate the autoloader without dev-only entries. This prevents the `vendor/phpstan/phpstan/bootstrap.php` fatal on deploy.
+```sh
+composer install    # installs PHP dependencies from the committed lockfile
+npm ci               # installs JS dependencies from the committed lockfile
+npm run build        # compiles assets with gulp (output goes to assets/css and assets/js)
+```
 
-> `composer.lock` is gitignored intentionally. The CI workflow re-installs from scratch with `composer install` (dev mode) for analysis.
+If you activate the plugin before running `composer install` and `npm run build`, WordPress shows error notices asking you to run them. This is expected: `vendor/` and the compiled assets are generated, not committed.
+
+> `composer.lock` and `package-lock.json` are committed intentionally: CI (`npm ci`, `composer audit --locked`) depends on them.

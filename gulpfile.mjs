@@ -48,6 +48,13 @@ gulp.task('build-js', async function () {
             ...(isProduction ? [terser({
                 mangle: {
                     reserved: ['__', '_x', '_n', '_nx', 'sprintf']
+                },
+                format: {
+                    // Keep "translators:" comments in the minified file: `wp i18n make-pot`
+                    // reads strings from assets/js/main.min.js and needs them to avoid warnings.
+                    // The rest is terser's default ("some"): it must stay so license banners
+                    // (e.g. regenerator-runtime, MIT) are not stripped from the bundle.
+                    comments: /translators:|@preserve|@copyright|@lic|@cc_on|^\**!/i
                 }
             })] : []),
         ],

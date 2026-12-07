@@ -5,11 +5,19 @@
 .gitignore
 .gitattributes
 composer.json
+composer.lock
 package.json
 package-lock.json
+.npmrc
 phpstan.neon
 phpcs.xml
 gulpfile.mjs
 jsconfig.json
 *.log
 *.zip
+
+# Environment / secrets
+.env
+.env*
+
+assets/**/*.map

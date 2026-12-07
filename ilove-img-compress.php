@@ -25,7 +25,27 @@ if ( ! defined( 'WPINC' ) ) {
     die;
 }
 
-require_once plugin_dir_path( __FILE__ ) . '/vendor/autoload.php';
+// vendor/ está en .gitignore; sin él nada carga, así que mostramos un aviso en vez de un fatal error.
+if ( ! file_exists( plugin_dir_path( __FILE__ ) . 'vendor/autoload.php' ) ) {
+    add_action(
+        'admin_notices',
+        static function () {
+            printf(
+                '<div class="notice notice-error"><p>%s</p></div>',
+                wp_kses_post(
+                    sprintf(
+                        /* translators: %s: command to run in the plugin directory. */
+                        __( 'iLoveIMG: the Composer dependencies are missing. Run %s in the plugin directory, then deactivate and reactivate the plugin.', 'iloveimg' ),
+                        '<code>composer install</code>'
+                    )
+                )
+            );
+        }
+    );
+    return;
+}
+
+require_once plugin_dir_path( __FILE__ ) . 'vendor/autoload.php';
 
 if ( ini_get( 'max_execution_time' ) < 300 ) {
     set_time_limit( 300 );

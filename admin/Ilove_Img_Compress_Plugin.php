@@ -112,6 +112,22 @@ class Ilove_Img_Compress_Plugin {
     }
 
     /**
+     * Shows an actionable notice when the compiled assets have not been built yet.
+     */
+    public function render_missing_build_notice() {
+        printf(
+            '<div class="notice notice-error"><p>%s</p></div>',
+            wp_kses_post(
+                sprintf(
+                    /* translators: %s: command to run in the plugin directory. */
+                    __( 'iLoveIMG: the build assets are missing. Run %s in the plugin directory.', 'iloveimg' ),
+                    '<code>npm ci &amp;&amp; npm run build</code>'
+                )
+            )
+        );
+    }
+
+    /**
      * Register scripts and styles for the admin area functionality of the plugin.
      *
      * This method is responsible for registering the necessary scripts and styles for the admin area functionality of the plugin.
@@ -124,6 +140,14 @@ class Ilove_Img_Compress_Plugin {
         global $pagenow, $hook_suffix;
 
         if ( ( 'upload.php' === $pagenow || 'iloveimg_page_iloveimg-compress-admin-page' === $hook_suffix || 'iloveimg_page_iloveimg-watermark-admin-page' === $hook_suffix || 'media-new.php' === $pagenow || 'post.php' === $pagenow ) && get_current_screen()->post_type !== 'product' ) {
+
+            $main_js = plugin_dir_path( __DIR__ ) . 'assets/js/main.min.js';
+
+            // Los assets se generan con `npm run build` y están git-ignored; un clon fresco debe construirlos.
+            if ( ! file_exists( $main_js ) ) {
+                add_action( 'admin_notices', array( $this, 'render_missing_build_notice' ) );
+                return;
+            }
 
             // Enqueue the main JavaScript file with jQuery and wp-i18n dependencies.
             wp_enqueue_script(
