@@ -430,7 +430,7 @@ export function compressAll( event ) {
 			msg = sprintf( __( '%d image(s) compressed successfully.', 'iloveimg' ), result.succeeded );
 		} else {
 			type = 'warning';
-			/* translators: 1: number successfully compressed, 2: number failed */
+			/* translators: 1: number of images successfully compressed, 2: number that failed */
 			msg = sprintf( __( '%1$d compressed, %2$d failed.', 'iloveimg' ), result.succeeded, result.failed );
 		}
 		showAdminNotice( msg, type );
