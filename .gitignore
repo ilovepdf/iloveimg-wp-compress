@@ -4,6 +4,11 @@ vendor/
 dist/
 # Lockfiles are committed: CI (npm ci, composer audit --locked) depends on them
 
+# Assets generados por gulp (npm run build) — construidos por CI desde las fuentes en dev/
+assets/css/app.min.css
+assets/js/main.min.js
+assets/js/main.min.js.map
+
 # Environment / secrets
 .env
 .env*
