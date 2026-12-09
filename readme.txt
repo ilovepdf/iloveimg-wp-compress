@@ -1,13 +1,13 @@
 === iLoveIMG ===
 Plugin Name: iLoveIMG
-Version: 2.3.0
+Version: 2.3.1
 Author: iLovePDF
 Author URI: https://www.iloveimg.com/
 Contributors: iLovePDF
 Tags: compress, image, optimize, performance, image optimizer
 Requires at least: 6.1
 Tested up to: 6.9
-Stable tag: 2.3.0
+Stable tag: 2.3.1
 Requires PHP: 8.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -93,6 +93,12 @@ Moreover, all processed files are automatically deleted from our servers after b
 4. Compression details.
 
 == Changelog ==
+
+= 2.3.1 =
+Security
+
+Fixed a SQL injection in the media library sort order.
+Added capability and nonce checks to the backup restore-all and clear-backup actions.
 
 = 2.3.0 =
 Improved
