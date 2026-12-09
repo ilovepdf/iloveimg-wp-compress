@@ -21,7 +21,7 @@ class Ilove_Img_Compress_Plugin {
      * @access   public
      * @var      string    VERSION    The current version of the plugin.
      */
-    const VERSION = '2.3.1';
+    const VERSION = '3.0.0';
 
     /**
      * The unique identifier of this plugin.
@@ -92,6 +92,7 @@ class Ilove_Img_Compress_Plugin {
         add_action( 'wp_ajax_ilove_img_compress_restore_all', array( $this, 'ilove_img_restore_all' ) );
         add_action( 'wp_ajax_ilove_img_compress_clear_backup', array( $this, 'ilove_img_compress_clear_backup' ) );
         add_action( 'wp_ajax_ilove_img_compress_restore', array( $this, 'ilove_img_restore' ) );
+        add_action( 'wp_ajax_ilove_img_compress_get_overview', array( $this, 'ilove_img_compress_get_overview' ) );
 
         // Process attachment metadata.
         add_filter( 'wp_generate_attachment_metadata', array( $this, 'process_attachment' ), 11, 2 );
@@ -111,6 +112,22 @@ class Ilove_Img_Compress_Plugin {
     }
 
     /**
+     * Shows an actionable notice when the compiled assets have not been built yet.
+     */
+    public function render_missing_build_notice() {
+        printf(
+            '<div class="notice notice-error"><p>%s</p></div>',
+            wp_kses_post(
+                sprintf(
+                    /* translators: %s: command to run in the plugin directory. */
+                    __( 'iLoveIMG: the build assets are missing. Run %s in the plugin directory.', 'iloveimg' ),
+                    '<code>npm ci &amp;&amp; npm run build</code>'
+                )
+            )
+        );
+    }
+
+    /**
      * Register scripts and styles for the admin area functionality of the plugin.
      *
      * This method is responsible for registering the necessary scripts and styles for the admin area functionality of the plugin.
@@ -124,12 +141,20 @@ class Ilove_Img_Compress_Plugin {
 
         if ( ( 'upload.php' === $pagenow || 'iloveimg_page_iloveimg-compress-admin-page' === $hook_suffix || 'iloveimg_page_iloveimg-watermark-admin-page' === $hook_suffix || 'media-new.php' === $pagenow || 'post.php' === $pagenow ) && get_current_screen()->post_type !== 'product' ) {
 
+            $main_js = plugin_dir_path( __DIR__ ) . 'assets/js/main.min.js';
+
+            // Los assets se generan con `npm run build` y están git-ignored; un clon fresco debe construirlos.
+            if ( ! file_exists( $main_js ) ) {
+                add_action( 'admin_notices', array( $this, 'render_missing_build_notice' ) );
+                return;
+            }
+
             // Enqueue the main JavaScript file with jQuery and wp-i18n dependencies.
             wp_enqueue_script(
                 'iloveimg-compress-main',
                 plugins_url( '/assets/js/main.min.js', __DIR__ ),
                 array( 'jquery', 'wp-i18n' ),
-                self::VERSION,
+                filemtime( plugin_dir_path( __DIR__ ) . 'assets/js/main.min.js' ),
                 true
             );
 
@@ -141,8 +166,13 @@ class Ilove_Img_Compress_Plugin {
                 'iloveimg-compress-main',
                 'iloveimgCompress',
                 array(
-                    'ajaxUrl' => admin_url( 'admin-ajax.php' ),
-                    'nonce'   => wp_create_nonce( 'iloveimg_compress_nonce' ),
+                    'ajaxUrl'         => admin_url( 'admin-ajax.php' ),
+                    'nonce'           => wp_create_nonce( 'iloveimg_compress_nonce' ),
+                    'logoUrl'         => esc_url( plugins_url( '/assets/images/logo.svg', __DIR__ ) ),
+                    // Max concurrent in-flight files for the client-side pool runner.
+                    // Defaults to the (filtered) server gate so the client pool aligns with
+                    // the server unless independently overridden via ilove_img_compress_bulk_concurrency.
+                    'bulkConcurrency' => max( 1, (int) apply_filters( 'ilove_img_compress_bulk_concurrency', (int) apply_filters( 'ilove_img_compress_num_max_files', ILOVE_IMG_COMPRESS_NUM_MAX_FILES ) ) ),
                 )
             );
 
@@ -151,7 +181,7 @@ class Ilove_Img_Compress_Plugin {
                 self::NAME . '_admin',
                 plugins_url( '/assets/css/app.min.css', __DIR__ ),
                 array(),
-                self::VERSION
+                filemtime( plugin_dir_path( __DIR__ ) . 'assets/css/app.min.css' )
             );
         }
     }
@@ -165,18 +195,42 @@ class Ilove_Img_Compress_Plugin {
      * @access public
      */
     public function ilove_img_compress_library() {
+        // Guarantee the job always completes even if the proxy/client disconnects mid-request.
+        // The client-side poll loop depends on being able to reach a true terminal status (2 or 0).
+        ignore_user_abort( true );
 
-        if ( isset( $_POST['id'] ) && isset( $_POST['imgnonce'] ) && wp_verify_nonce( sanitize_key( wp_unslash( $_POST['imgnonce'] ) ) ) ) {
-            $ilove         = new Ilove_Img_Compress_Process();
-            $attachment_id = intval( $_POST['id'] );
-            $images        = $ilove->compress( $attachment_id );
+        // Nonce check runs first (before capability checks and before reading POST values)
+        // so unauthenticated requests are rejected cheaply without touching user-data APIs.
+        if ( ! isset( $_POST['imgnonce'] ) || ! wp_verify_nonce( sanitize_key( wp_unslash( $_POST['imgnonce'] ) ), 'iloveimg_compress_nonce' ) ) {
+            wp_send_json_error( null, 401 );
+        }
 
-            if ( ! $images['error'] ) {
-                Ilove_Img_Compress_Resources::render_compress_details( $attachment_id );
+        if ( ! current_user_can( 'upload_files' ) ) {
+            wp_send_json_error( null, 403 );
+        }
+        $attachment_id = isset( $_POST['id'] ) ? absint( wp_unslash( $_POST['id'] ) ) : 0;
+        if ( ! $attachment_id || ! current_user_can( 'edit_post', $attachment_id ) ) {
+            wp_send_json_error( null, 403 );
+        }
+
+        $ilove  = new Ilove_Img_Compress_Process();
+        $images = $ilove->compress( $attachment_id );
+
+        if ( ! $images['error'] ) {
+            Ilove_Img_Compress_Resources::render_compress_details( $attachment_id );
+        } else {
+            $current_status = (int) get_post_meta( $attachment_id, 'iloveimg_status_compress', true );
+            if ( 1 === $current_status || 3 === $current_status ) {
+                // Job is queued/in-flight: emit the .iloveimg_compressing div so the
+                // JS poller re-attaches and resolves to the terminal result.
+                // page_render=false: this is the trigger response, NOT a cold render, so
+                // the queued status MUST be kept (reset_if_stale would otherwise wipe a
+                // fresh status=3 to 0 and suppress the poller).
+                Ilove_Img_Compress_Resources::get_status_of_column( $attachment_id, false );
             } else {
-				?>
+                ?>
                 <p><?php echo esc_html( $images['error_msg'] ); ?></p>
-				<?php
+                <?php
             }
         }
         wp_die();
@@ -207,20 +261,36 @@ class Ilove_Img_Compress_Plugin {
      * @access public
      */
     public function ilove_img_compress_library_is_compressed() {
-        if ( isset( $_POST['id'] ) && isset( $_POST['imgnonce'] ) && wp_verify_nonce( sanitize_key( wp_unslash( $_POST['imgnonce'] ) ) ) ) {
-            $attachment_id   = intval( $_POST['id'] );
-            $status_compress = get_post_meta( $attachment_id, 'iloveimg_status_compress', true );
 
-            $images_compressed = Ilove_Img_Compress_Resources::get_sizes_compressed( $attachment_id );
+        // Nonce check runs first (before capability checks and before reading POST values)
+        // so unauthenticated requests are rejected cheaply without touching user-data APIs.
+        if ( ! isset( $_POST['imgnonce'] ) || ! wp_verify_nonce( sanitize_key( wp_unslash( $_POST['imgnonce'] ) ), 'iloveimg_compress_nonce' ) ) {
+            wp_send_json_error( null, 401 );
+        }
 
-            if ( ( 1 === (int) $status_compress || 3 === (int) $status_compress ) ) {
-                update_post_meta( $attachment_id, 'iloveimg_status_compress', 0 );
-                http_response_code( 500 );
-            } elseif ( 2 === (int) $status_compress ) {
-                Ilove_Img_Compress_Resources::render_compress_details( $attachment_id );
-            } elseif ( 0 === (int) $status_compress && ! $status_compress ) {
-                esc_html_e( 'Try again or buy more credits', 'iloveimg' );
-            }
+        if ( ! current_user_can( 'upload_files' ) ) {
+            wp_send_json_error( null, 403 );
+        }
+        $attachment_id = isset( $_POST['id'] ) ? absint( wp_unslash( $_POST['id'] ) ) : 0;
+        if ( ! $attachment_id || ! current_user_can( 'edit_post', $attachment_id ) ) {
+            wp_send_json_error( null, 403 );
+        }
+
+        // reset_if_stale() resets timed-out 1/3 rows to 0 so they fall through below.
+        // A fresh in-flight job (started within ILOVE_IMG_COMPRESS_PROCESS_TIMEOUT) is left as-is.
+        $status_compress = Ilove_Img_Compress_Resources::reset_if_stale( $attachment_id );
+
+        if ( 1 === $status_compress || 3 === $status_compress ) {
+            // Genuinely in-flight: signal JS to keep polling with an unambiguous HTTP 202.
+            // Using wp_die() (not http_response_code) so WordPress doesn't silently rewrite
+            // the status to 200 via _ajax_wp_die_handler (the original bug cause).
+            wp_die( '', '', array( 'response' => 202 ) );
+        } elseif ( 2 === $status_compress ) {
+            // Completed: return the detail fragment so JS can replace the cell in place.
+            Ilove_Img_Compress_Resources::render_compress_details( $attachment_id );
+        } else {
+            // Status 0 — either never processed, failed, or just reset from a stale 1/3.
+            esc_html_e( 'Try again or buy more credits', 'iloveimg' );
         }
         wp_die();
     }
@@ -312,7 +382,7 @@ class Ilove_Img_Compress_Plugin {
             'body'      => array(
                 'action'   => 'ilove_img_compress_library',
                 'id'       => $attachment_id,
-                'imgnonce' => self::get_img_nonce(),
+                'imgnonce' => wp_create_nonce( 'iloveimg_compress_nonce' ),
             ),
             'cookies'   => $_COOKIE,
             'sslverify' => apply_filters( 'https_local_ssl_verify', false ), // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
@@ -380,11 +450,7 @@ class Ilove_Img_Compress_Plugin {
                 } elseif ( 200 === (int) $response['response']['code'] ) {
                     $account = json_decode( $response['body'], true );
 
-                    if (
-                        (int) $account['files_used'] >= (int) $account['free_files_limit'] &&
-                        (int) $account['package_files_used'] >= (int) $account['package_files_limit'] &&
-                        ( isset( $account['subscription_files_used'] ) && (int) $account['subscription_files_used'] >= (int) $account['subscription_files_limit'] )
-                    ) {
+                    if ( ! Ilove_Img_Compress_Resources::has_credits( $account ) ) {
 						?>
                         <div class="notice notice-warning is-dismissible">
                             <p><strong>iLoveIMG</strong> - <?php esc_html_e( 'You\'re out of credits!', 'iloveimg' ); ?> <a href="https://iloveapi.com/pricing" target="_blank"><?php echo esc_html_x( 'Buy more credits', 'button', 'iloveimg' ); ?></a></p>
@@ -395,65 +461,12 @@ class Ilove_Img_Compress_Plugin {
             }
         }
 
-        if ( get_current_screen()->parent_base === 'upload' && get_query_var( 'iloveimg-bulk-compression' ) === 'success' ) {
-            $files_success = get_transient( 'iloveimg_bulk_success' );
-
-            foreach ( $files_success as $file ) {
-                ?>
-                <div class="notice notice-success is-dismissible">
-                    <p>
-                        <?php
-                        printf(
-                            /* translators: %s: ID of File */
-                            esc_html__( 'Image compressed successfully: %s', 'iloveimg' ),
-                            esc_html( $file )
-                        );
-                        ?>
-                    </p>
-                </div>
-				<?php
-            }
-        }
-
-        if ( get_current_screen()->parent_base === 'upload' && get_query_var( 'iloveimg-bulk-compression' ) === 'error' ) {
-            $files_with_errors = get_transient( 'iloveimg_bulk_errors' );
-
-            foreach ( $files_with_errors as $file ) {
-				?>
-                <div class="notice notice-error is-dismissible">
-                    <p><?php echo esc_html( $file['message'] ); ?></p>
-                </div>
-				<?php
-            }
-        }
-
-        if ( get_current_screen()->parent_base === 'upload' && get_query_var( 'iloveimg-bulk-compression' ) === 'partial' ) {
-            $files_success     = get_transient( 'iloveimg_bulk_success' );
-            $files_with_errors = get_transient( 'iloveimg_bulk_errors' );
-
-            foreach ( $files_success as $file ) {
-				?>
-                <div class="notice notice-success is-dismissible">
-                    <p>
-                        <?php
-                        printf(
-                            /* translators: %s: ID of File */
-                            esc_html__( 'Image compressed successfully: %s', 'iloveimg' ),
-                            esc_html( $file )
-                        );
-                        ?>
-                    </p>
-                </div>
-				<?php
-            }
-
-            foreach ( $files_with_errors as $file ) {
-				?>
-                <div class="notice notice-error is-dismissible">
-                    <p><?php echo esc_html( $file['message'] ); ?></p>
-                </div>
-				<?php
-            }
+        if ( get_current_screen()->parent_base === 'upload' && get_query_var( 'iloveimg-bulk-compression' ) === 'nojs' ) {
+            ?>
+            <div class="notice notice-info is-dismissible">
+                <p><?php esc_html_e( 'Bulk compression requires JavaScript. Please enable it and try again.', 'iloveimg' ); ?></p>
+            </div>
+            <?php
         }
     }
 
@@ -682,49 +695,15 @@ class Ilove_Img_Compress_Plugin {
      * @param string $doaction The action being taken.
      * @param array  $post_ids An array of post IDs.
      */
-    public function handle_bulk_compression_action( $redirect_to, $doaction, $post_ids ) {
+    public function handle_bulk_compression_action( $redirect_to, $doaction, $post_ids ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- hook signature requires $post_ids; processing is browser-driven so it is intentionally unused.
         if ( 'iloveimg_compress' !== $doaction ) {
             return $redirect_to;
         }
 
-        $iloveimg_process = new Ilove_Img_Compress_Process();
-
-        $success_ids = array();
-        $error_items = array();
-
-        foreach ( $post_ids as $id ) {
-            $image = $iloveimg_process->compress( $id );
-
-            if ( ! empty( $image['error'] ) ) {
-                $error_items[] = array(
-                    'id'      => $id,
-                    'message' => $image['error_msg'],
-                );
-            } else {
-                $success_ids[] = $id;
-            }
-        }
-
-        set_transient( 'iloveimg_bulk_success', $success_ids, 600 );
-        set_transient( 'iloveimg_bulk_errors', $error_items, 600 );
-
-        $status = 'success';
-
-        if ( ! empty( $error_items ) && ! empty( $success_ids ) ) {
-            $status = 'partial';
-        } elseif ( ! empty( $error_items ) ) {
-            $status = 'error';
-        }
-
-        wp_safe_redirect(
-            add_query_arg(
-                array(
-                    'iloveimg-bulk-compression' => $status,
-                ),
-                'upload.php'
-            )
-        );
-        exit();
+        // Processing is browser-driven (sequential per-file AJAX). This server path is reached
+        // only when JS did not intercept the submit (e.g. JS disabled) — never run the old
+        // all-at-once foreach. Inform the user instead.
+        return add_query_arg( 'iloveimg-bulk-compression', 'nojs', $redirect_to );
     }
 
     /**
@@ -737,5 +716,40 @@ class Ilove_Img_Compress_Plugin {
         $qvars[] = 'iloveimg-bulk-compression';
 
         return $qvars;
+    }
+
+    /**
+     * Return current overview statistics as JSON (read-only, nonce + auth guarded).
+     *
+     * Reuses the existing static stat methods from Ilove_Img_Compress_Resources so
+     * no logic is duplicated (YAGNI). Does not modify any data (read-only endpoint).
+     *
+     * @since 3.0.1
+     */
+    public function ilove_img_compress_get_overview() {
+        if ( ! current_user_can( 'upload_files' ) || ! isset( $_POST['imgnonce'] ) || ! wp_verify_nonce( sanitize_key( wp_unslash( $_POST['imgnonce'] ) ), 'iloveimg_compress_nonce' ) ) {
+            wp_send_json_error( null, 403 );
+        }
+
+        $files_sizes      = Ilove_Img_Compress_Resources::get_files_sizes();
+        $total_images     = Ilove_Img_Compress_Resources::get_total_images();
+        $files_compressed = Ilove_Img_Compress_Resources::get_files_compressed();
+
+        $original   = (int) $files_sizes[0];
+        $compressed = (int) $files_sizes[1];
+
+        $percent_saved      = $original > 0 ? (float) round( ( ( $original - $compressed ) * 100 ) / $original ) : 0.0;
+        $percent_compressed = $total_images > 0 ? (float) round( ( $files_compressed * 100 ) / $total_images ) : 0.0;
+
+        wp_send_json_success(
+            array(
+                'percent_saved'      => $percent_saved,
+                'original_mb'        => (float) round( $original / 1024 / 1024, 2 ),
+                'compressed_mb'      => (float) round( $compressed / 1024 / 1024, 2 ),
+                'percent_compressed' => $percent_compressed,
+                'total_images'       => $total_images,
+                'files_compressed'   => $files_compressed,
+            )
+        );
     }
 }

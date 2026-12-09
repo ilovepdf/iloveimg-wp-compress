@@ -59,3 +59,17 @@ Yes, the plugin is powered by the iloveAPI, which you can integrate into your ow
 
 ### How do you ensure the privacy of my images?
 We comply with the European Data Privacy Regulation (GDPR). All uploaded files are encrypted and automatically deleted after processing. For more details, refer to our [Privacy Policy](https://www.iloveimg.com/help/privacy) and [Terms and Conditions](https://www.iloveimg.com/help/terms).
+
+## Development setup
+
+**`vendor/` and the compiled assets (`assets/css/app.min.css`, `assets/js/main.min.js`) are NOT committed to the repository.** CI builds them from the committed lockfiles and ships exactly that artifact — what is tested is what ships.
+
+```sh
+composer install    # installs PHP dependencies from the committed lockfile
+npm ci               # installs JS dependencies from the committed lockfile
+npm run build        # compiles assets with gulp (output goes to assets/css and assets/js)
+```
+
+If you activate the plugin before running `composer install` and `npm run build`, WordPress shows error notices asking you to run them. This is expected: `vendor/` and the compiled assets are generated, not committed.
+
+> `composer.lock` and `package-lock.json` are committed intentionally: CI (`npm ci`, `composer audit --locked`) depends on them.
