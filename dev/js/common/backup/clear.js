@@ -35,6 +35,7 @@ export const initClearBackup = () => {
 				type: 'POST',
 				data: {
 					action: 'ilove_img_compress_clear_backup',
+					nonce: iloveimgCompress.nonce,
 				},
 				success: function () {
 					element.removeAttr('disabled');

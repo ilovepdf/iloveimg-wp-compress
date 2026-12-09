@@ -124,6 +124,33 @@ class Ilove_Img_Compress_Media_List_Table extends WP_List_Table {
     }
 
     /**
+     * Build a safe "ORDER BY" SQL clause from raw request input.
+     *
+     * Both the column and the direction are resolved against a fixed whitelist
+     * before being used, so the returned string never contains attacker-controlled
+     * SQL regardless of what is passed in.
+     *
+     * @since 2.3.1
+     * @param string|null $orderby_raw Raw, unslashed value of $_GET['orderby'].
+     * @param string|null $order_raw   Raw, unslashed value of $_GET['order'].
+     * @return string A safe "ORDER BY <column> <direction>" clause.
+     */
+    public static function build_order_clause( $orderby_raw, $order_raw ) {
+        $columns_whitelist = array(
+            'file'        => 'post_title',
+            'post_author' => 'post_author',
+            'post_date'   => 'post_date',
+        );
+
+        $orderby_key    = sanitize_key( (string) $orderby_raw );
+        $orderby_column = isset( $columns_whitelist[ $orderby_key ] ) ? $columns_whitelist[ $orderby_key ] : 'post_date';
+
+        $order_dir = ( 'ASC' === strtoupper( sanitize_text_field( (string) $order_raw ) ) ) ? 'ASC' : 'DESC';
+
+        return 'ORDER BY ' . $orderby_column . ' ' . $order_dir;
+    }
+
+    /**
      * Define bulk actions for the table in the Image_List_Table class.
      *
      * @since 1.0.0
@@ -204,11 +231,11 @@ class Ilove_Img_Compress_Media_List_Table extends WP_List_Table {
          */
         $order = 'ORDER BY post_date DESC';
 
-        if ( isset( $_GET['orderby'] ) && isset( $_GET['order'] ) ) { // phpcs:ignore
-            $order = 'ORDER BY ' . sanitize_text_field( wp_unslash( $_GET['orderby'] ) ) . ' ' . sanitize_text_field( wp_unslash( $_GET['order'] ) ); // phpcs:ignore
-            if ( 'file' === $_GET['orderby'] ) { // phpcs:ignore
-                $order = 'ORDER BY post_title ' . sanitize_text_field( wp_unslash( $_GET['order'] ) ); // phpcs:ignore
-            }
+        if ( isset( $_GET['orderby'], $_GET['order'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+            $order = self::build_order_clause(
+                wp_unslash( $_GET['orderby'] ), // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput
+                wp_unslash( $_GET['order'] )    // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput
+            );
         }
 
         $data = $wpdb->get_results( // phpcs:ignore

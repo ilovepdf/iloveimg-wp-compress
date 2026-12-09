@@ -21,7 +21,7 @@ class Ilove_Img_Compress_Plugin {
      * @access   public
      * @var      string    VERSION    The current version of the plugin.
      */
-    const VERSION = '2.3.0';
+    const VERSION = '2.3.1';
 
     /**
      * The unique identifier of this plugin.
@@ -543,9 +543,15 @@ class Ilove_Img_Compress_Plugin {
      * @since 2.1.0
      */
     public function ilove_img_restore_all() {
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'You are not allowed to perform this action.', 'iloveimg' ), 403 );
+        }
+
+        check_ajax_referer( 'iloveimg_compress_nonce', 'nonce' );
+
         if ( is_dir( ILOVE_IMG_COMPRESS_BACKUP_FOLDER ) ) {
 
-            $images_restore = json_decode( get_option( 'iloveimg_images_to_restore', array() ), true );
+            $images_restore = null !== get_option( 'iloveimg_images_to_restore', null ) ? json_decode( get_option( 'iloveimg_images_to_restore' ), true ) : array();
 
             foreach ( $images_restore as $key => $value ) {
                 Ilove_Img_Compress_Resources::rcopy( ILOVE_IMG_COMPRESS_BACKUP_FOLDER . basename( get_attached_file( $value ) ), get_attached_file( $value ) );
@@ -616,6 +622,12 @@ class Ilove_Img_Compress_Plugin {
      * @since 2.1.0
      */
     public function ilove_img_compress_clear_backup() {
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'You are not allowed to perform this action.', 'iloveimg' ), 403 );
+        }
+
+        check_ajax_referer( 'iloveimg_compress_nonce', 'nonce' );
+
         if ( is_dir( ILOVE_IMG_COMPRESS_BACKUP_FOLDER ) ) {
             Ilove_Img_Compress_Resources::rrmdir( ILOVE_IMG_COMPRESS_BACKUP_FOLDER );
             delete_option( 'iloveimg_images_to_restore' );
