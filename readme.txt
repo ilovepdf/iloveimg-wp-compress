@@ -102,6 +102,12 @@ Improved
 Fixed
 * Updated bundled libraries to patch reported vulnerabilities in guzzlehttp/guzzle and guzzlehttp/psr7.
 
+= 2.3.1 =
+Security
+
+Fixed a SQL injection in the media library sort order.
+Added capability and nonce checks to the backup restore-all and clear-backup actions.
+
 = 2.3.0 =
 Improved
 

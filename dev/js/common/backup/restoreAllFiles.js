@@ -35,6 +35,7 @@ export const initRestoreAllFiles = () => {
 				type: 'POST',
 				data: {
 					action: 'ilove_img_compress_restore_all',
+					nonce: iloveimgCompress.nonce,
 				},
 				success: function () {
 					element.removeAttr('disabled');
