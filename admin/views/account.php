@@ -27,7 +27,7 @@ if ( get_option( 'iloveimg_account' ) ) {
     Ilove_Img_Compress_Resources::update_option( 'iloveimg_first_loggued', 1 );
     $ilove_img_token    = $ilove_img_account['token'];
     $ilove_img_response = wp_remote_get(
-        ILOVE_IMG_COMPRESS_USER_URL . '/' . $ilove_img_account['id'],
+        add_query_arg( 'v', ILOVE_IMG_COMPRESS_API_CLIENT_VERSION, ILOVE_IMG_COMPRESS_USER_URL . '/' . $ilove_img_account['id'] ),
         array(
             'headers' => array( 'Authorization' => 'Bearer ' . $ilove_img_token ),
         )

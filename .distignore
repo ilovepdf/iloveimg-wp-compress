@@ -1,6 +1,7 @@
 /.github
 /dev
 /node_modules
+/patches
 .distignore
 .gitignore
 .gitattributes
@@ -21,3 +22,4 @@ jsconfig.json
 .env*
 
 assets/**/*.map
+/tests

@@ -13,9 +13,10 @@
   ],
   "require": {
     "php": ">=8.3",
-    "ilovepdf/iloveimg-php": "dev-master",
+    "cweagans/composer-patches": "^1.7",
     "guzzlehttp/guzzle": "^7.15.2",
-    "guzzlehttp/psr7": "^2.12.3"
+    "guzzlehttp/psr7": "^2.12.3",
+    "ilovepdf/iloveimg-php": "dev-master"
   },
   "require-dev": {
     "phpstan/phpstan": "^2.1.22",
@@ -34,8 +35,17 @@
       "php": "8.4"
     },
     "allow-plugins": {
+      "cweagans/composer-patches": true,
       "phpstan/extension-installer": true,
       "dealerdirect/phpcodesniffer-composer-installer": true
+    }
+  },
+  "extra": {
+    "composer-exit-on-patch-failure": true,
+    "patches": {
+      "ilovepdf/iloveimg-php": {
+        "Send the plugin version as the API 'v' parameter (configurable client version)": "patches/iloveimg-php-client-version.patch"
+      }
     }
   },
   "scripts": {

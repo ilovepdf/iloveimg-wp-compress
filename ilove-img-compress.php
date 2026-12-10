@@ -71,6 +71,14 @@ use Ilove_Img_Compress\Ilove_Img_Compress_Serializer;
 use Ilove_Img_Compress\Ilove_Img_Compress_Submenu;
 use Ilove_Img_Compress\Ilove_Img_Compress_Submenu_Page;
 use Ilove_Img_Compress\Ilove_Img_Compress_I18n;
+use Iloveimg\Iloveimg;
+
+// Client identifier sent as the "v" parameter on every iLoveIMG API request, so the API can tell
+// which plugin and version is calling. Ilove_Img_Compress_Plugin::VERSION is the single source of truth.
+define( 'ILOVE_IMG_COMPRESS_API_CLIENT_VERSION', 'iloveimg-wp-compress.' . Ilove_Img_Compress_Plugin::VERSION );
+
+// setClientVersion() is not in the upstream SDK: it is added by patches/iloveimg-php-client-version.patch.
+Iloveimg::setClientVersion( ILOVE_IMG_COMPRESS_API_CLIENT_VERSION );
 
 add_action( 'plugins_loaded', 'ilove_img_compress_custom_admin_settings' );
 
