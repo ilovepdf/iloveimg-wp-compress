@@ -1,6 +1,7 @@
 /.github
 /dev
 /node_modules
+/patches
 .distignore
 .gitignore
 .gitattributes
