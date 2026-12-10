@@ -57,11 +57,13 @@ class Ilove_Img_Compress_Media_List_Table extends WP_List_Table {
     protected function column_default( $item, $column_name ) {
         switch ( $column_name ) {
             case 'file':
-                return "<a href='" . admin_url( 'post.php?post=' . $item['ID'] . '&action=edit' ) . "'>" . wp_get_attachment_image( $item['ID'] ) . $item['post_title'] . '</a>';
+                return "<a href='" . esc_url( admin_url( 'post.php?post=' . absint( $item['ID'] ) . '&action=edit' ) ) . "'>"
+                    . wp_get_attachment_image( $item['ID'] )
+                    . "<span class='iloveimg__filename'>" . esc_html( $item['post_title'] ) . '</span></a>';
             case 'post_author':
-                return get_the_author_meta( 'nickname', $item[ $column_name ] );
+                return esc_html( get_the_author_meta( 'nickname', $item[ $column_name ] ) );
             case 'post_date':
-                return $item[ $column_name ];
+                return esc_html( $item[ $column_name ] );
             case 'status':
                 return Ilove_Img_Compress_Resources::get_status_of_column( $item['ID'] );
             default:

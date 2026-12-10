@@ -1,96 +1,110 @@
+@use "sass:color";
 @use "variables" as *;
 @use "components" as *;
 
 body {
 	&.media_page_iloveimg-media-page {
 		input {
+
 			&#doaction,
 			&#doaction2 {
 				background-color: $secondary_color;
 			}
 		}
-	
+
 		.tablenav {
 			height: auto;
-	
+
 			&.top {
 				margin-bottom: 14px;
 			}
-	
+
 			&.bottom {
 				margin-top: 14px;
 			}
 		}
-	
+
 		table.wp-list-table {
 			border: 0;
 			box-shadow: $box_shadow;
 			border-radius: 4px;
-	
+
 			thead {
 				>tr {
 					height: 50px;
-	
+
 					th,
 					td {
 						border: 0;
 						padding-top: 0px;
 						padding-bottom: 0px;
-	
+
 						&.check-column {
 							width: 3em;
-	
+
 							@media (max-width: 2000px) {}
 						}
 					}
 				}
 			}
-	
+
 			tbody {
 				tr {
-	
+
 					th,
 					td {
 						vertical-align: middle;
-	
+
 						&:first-child {
 							vertical-align: top;
 						}
-	
+
 						.attachment-thumbnail {
 							width: 60px;
 							height: 60px;
 							margin-right: 5px;
 						}
 					}
-	
+
+					th,
 					td {
 						&.column-file {
+							max-width: 280px;
+
 							>a {
 								display: flex;
-	
+								align-items: center;
+								max-width: 100%;
+
 								&:hover {
 									color: $primary_color;
+								}
+
+								.iloveimg__filename {
+									min-width: 0;
+									overflow: hidden;
+									text-overflow: ellipsis;
+									white-space: nowrap;
 								}
 							}
 						}
 					}
-	
+
 					&:nth-child(odd) {
 						background-color: $light_300_color;
 					}
 				}
 			}
-	
+
 			tr {
-	
+
 				th {
 					color: $primary_color;
 					font-weight: bold;
-	
+
 					a {
 						color: $primary_color;
-	
+
 						span {
 							color: $primary_color;
 						}
@@ -98,17 +112,17 @@ body {
 				}
 			}
 		}
-	
+
 		.iloveimg_settings__overview__compress-all {
 			display: flex;
 			justify-content: center;
-	
+
 			#iloveimg_allcompress {
 				margin-top: 20px;
 			}
 		}
 	}
-	
+
 	small.iloveimg__badge__percent {
 		background-color: $success_color;
 		color: $text-color;
@@ -119,12 +133,69 @@ body {
 		display: inline !important;
 	}
 
+	p.iloveimg-status-failed {
+		color: #3c434a;
+	}
+
 	button {
 		&.button {
+
 			&.iloveimg-compress,
 			&.iloveimg-compress-all,
 			&.button-style-iloveimg {
 				@extend %button-outline-primary;
+			}
+
+			// Fill-overlay rules scoped to the "Compress all" button only.
+			// position + overflow are NOT added to %button-outline-primary so that
+			// per-row .iloveimg-compress and other consumers are unaffected (REQ-06).
+			&.iloveimg-compress-all {
+				position: relative;
+				overflow: hidden;
+
+				// Label must sit above the fill overlay so it stays legible (REQ-05).
+				span {
+					position: relative;
+					z-index: 10;
+				}
+
+				.iloveimg-compress-all__percent {
+					position: absolute;
+					top: 0;
+					left: 0;
+					bottom: 0;
+					width: 0%;
+					background: $success_color;
+					z-index: 0;
+					transition: width 1s;
+				}
+
+				// is-finished: full green bar shown on batch completion (REQ-04).
+				// Deepened green mirrors .is-finished in the watermark plugin.
+				&.is-finished {
+					.iloveimg-compress-all__percent {
+						width: 100% !important;
+						background: color.adjust($success_color, $lightness: -8%);
+					}
+				}
+
+				// Disabled-state parity with "Watermark all" (REQ-11).
+				// %button-outline-primary applies opacity: .5 on :disabled, and the browser/WP
+				// cascade adds cursor: not-allowed, making the button look lighter with a
+				// crossed-out cursor. "Watermark all" uses %button-primary-rounded which has no
+				// :disabled rule, so it retains full opacity and a default cursor. Override here,
+				// scoped to .iloveimg-compress-all only, to match that behavior exactly.
+				&:disabled {
+					opacity: 1;
+					cursor: default;
+				}
+
+				// is-processing: subtle opacity change to signal activity during a batch run.
+				// Mirrors the .is-processing rule on the watermark button in _overview.scss.
+				&.is-processing {
+					opacity: 0.85;
+					cursor: default;
+				}
 			}
 		}
 	}

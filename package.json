@@ -1,11 +1,13 @@
 {
   "name": "iloveimg-wp-compress",
-  "version": "1.0.0",
+  "version": "3.0.0",
   "description": "=== Best Compress - Get your images delivered quickly. Now you can get a powerful, easy to use, and reliable image compression plugin for your image optimization needs. With full automation and powerful features, iLoveIMG makes it easy to speed up your website by lightening past and new images with just a click. Compress JPG, PNG and GIF images in your WordPress to improve the positioning of your site, boost visitor’s engagement and ultimately increase sales.",
   "main": "index.js",
   "scripts": {
     "dev": "cross-env NODE_ENV=development gulp",
-    "build": "cross-env NODE_ENV=production gulp"
+    "build": "cross-env NODE_ENV=production gulp",
+    "package:local": "node .github/scripts/package-local.mjs",
+    "i18n:pot": "npm run build && node .github/scripts/make-pot.mjs"
   },
   "author": "ilovepdf",
   "license": "ISC",
@@ -30,5 +32,10 @@
     "merge-stream": "^2.0.0",
     "rollup": "^4.57.1",
     "sass": "^1.91.0"
+  },
+  "overrides": {
+    "serialize-javascript": "^7.1.5",
+    "decode-uri-component": "^0.5.1",
+    "postcss": "^8.5.34"
   }
 }

@@ -2,6 +2,7 @@
   "name": "ilovepdf/iloveimg-wp-compress",
   "description": "iLoveIMG Wordpress Plugin",
   "type": "wordpress-plugin",
+  "version": "3.0.0",
   "homepage": "https://www.iloveimg.com/",
   "license": "GPL-2.0-or-later",
   "authors": [
@@ -11,22 +12,40 @@
     }
   ],
   "require": {
-    "php": "^8.2",
+    "php": ">=8.3",
+    "cweagans/composer-patches": "^1.7",
+    "guzzlehttp/guzzle": "^7.15.2",
+    "guzzlehttp/psr7": "^2.12.3",
     "ilovepdf/iloveimg-php": "dev-master"
   },
   "require-dev": {
     "phpstan/phpstan": "^2.1.22",
     "szepeviktor/phpstan-wordpress": "^2.0.2",
     "phpstan/extension-installer": "^1.4.3",
-    "wp-coding-standards/wpcs": "^3.2.0"
+    "wp-coding-standards/wpcs": "^3.4.1",
+    "squizlabs/php_codesniffer": "^3.13.6",
+    "phpcsstandards/phpcsutils": "^1.2.3",
+    "phpcompatibility/php-compatibility": "^9.3",
+    "phpcompatibility/phpcompatibility-wp": "^2.1"
   },
   "config": {
+    "optimize-autoloader": true,
+    "sort-packages": true,
     "platform": {
-      "php": "8.2"
+      "php": "8.4"
     },
     "allow-plugins": {
+      "cweagans/composer-patches": true,
       "phpstan/extension-installer": true,
       "dealerdirect/phpcodesniffer-composer-installer": true
+    }
+  },
+  "extra": {
+    "composer-exit-on-patch-failure": true,
+    "patches": {
+      "ilovepdf/iloveimg-php": {
+        "Send the plugin version as the API 'v' parameter (configurable client version)": "patches/iloveimg-php-client-version.patch"
+      }
     }
   },
   "scripts": {

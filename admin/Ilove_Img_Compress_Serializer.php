@@ -59,6 +59,7 @@ class Ilove_Img_Compress_Serializer {
                             'email'        => sanitize_email( wp_unslash( $_POST['iloveimg_field_email'] ) ), // phpcs:ignore WordPress.Security.NonceVerification.Missing
                             'password'     => sanitize_text_field( wp_unslash( $_POST['iloveimg_field_password'] ) ), // phpcs:ignore WordPress.Security.NonceVerification.Missing
                             'wordpress_id' => md5( get_option( 'siteurl' ) . get_option( 'admin_email' ) ),
+                            'v'            => ILOVE_IMG_COMPRESS_API_CLIENT_VERSION,
                         ),
                     )
                 );
@@ -95,6 +96,7 @@ class Ilove_Img_Compress_Serializer {
                             'new_password' => sanitize_text_field( wp_unslash( $_POST['iloveimg_field_password'] ) ), // phpcs:ignore WordPress.Security.NonceVerification.Missing
                             'free_files'   => 0,
                             'wordpress_id' => md5( get_option( 'siteurl' ) . get_option( 'admin_email' ) ),
+                            'v'            => ILOVE_IMG_COMPRESS_API_CLIENT_VERSION,
                         ),
                     )
                 );

@@ -10,9 +10,9 @@
  * Plugin Name:       iLoveIMG
  * Plugin URI:        https://iloveapi.com/
  * Description:       Compress JPG, PNG, and GIF images in WordPress to speed up your site, improve SEO, and increase engagement.
- * Version:           2.3.1
+ * Version:           3.0.0
  * Requires at least: 6.1
- * Requires PHP:      8.2
+ * Requires PHP:      8.3
  * Author:            iLoveIMG
  * Author URI:        https://iloveimg.com/
  * License:           GPL-2.0+
@@ -25,7 +25,27 @@ if ( ! defined( 'WPINC' ) ) {
     die;
 }
 
-require_once plugin_dir_path( __FILE__ ) . '/vendor/autoload.php';
+// vendor/ está en .gitignore; sin él nada carga, así que mostramos un aviso en vez de un fatal error.
+if ( ! file_exists( plugin_dir_path( __FILE__ ) . 'vendor/autoload.php' ) ) {
+    add_action(
+        'admin_notices',
+        static function () {
+            printf(
+                '<div class="notice notice-error"><p>%s</p></div>',
+                wp_kses_post(
+                    sprintf(
+                        /* translators: %s: command to run in the plugin directory. */
+                        __( 'iLoveIMG: the Composer dependencies are missing. Run %s in the plugin directory, then deactivate and reactivate the plugin.', 'iloveimg' ),
+                        '<code>composer install</code>'
+                    )
+                )
+            );
+        }
+    );
+    return;
+}
+
+require_once plugin_dir_path( __FILE__ ) . 'vendor/autoload.php';
 
 if ( ini_get( 'max_execution_time' ) < 300 ) {
     set_time_limit( 300 );
@@ -36,7 +56,10 @@ $ilove_img_compress_upload_path = wp_upload_dir();
 define( 'ILOVE_IMG_COMPRESS_REGISTER_URL', 'https://api.ilovepdf.com/v1/user' );
 define( 'ILOVE_IMG_COMPRESS_LOGIN_URL', 'https://api.ilovepdf.com/v1/user/login' );
 define( 'ILOVE_IMG_COMPRESS_USER_URL', 'https://api.ilovepdf.com/v1/user' );
-define( 'ILOVE_IMG_COMPRESS_NUM_MAX_FILES', 2 );
+define( 'ILOVE_IMG_COMPRESS_NUM_MAX_FILES', 3 );
+if ( ! defined( 'ILOVE_IMG_COMPRESS_PROCESS_TIMEOUT' ) ) {
+    define( 'ILOVE_IMG_COMPRESS_PROCESS_TIMEOUT', 300 );
+}
 define( 'ILOVE_IMG_COMPRESS_DB_VERSION', '1.1' );
 define( 'ILOVE_IMG_COMPRESS_UPLOAD_FOLDER', $ilove_img_compress_upload_path['basedir'] );
 define( 'ILOVE_IMG_COMPRESS_BACKUP_FOLDER', $ilove_img_compress_upload_path['basedir'] . '/iloveimg-backup/' );
@@ -48,6 +71,14 @@ use Ilove_Img_Compress\Ilove_Img_Compress_Serializer;
 use Ilove_Img_Compress\Ilove_Img_Compress_Submenu;
 use Ilove_Img_Compress\Ilove_Img_Compress_Submenu_Page;
 use Ilove_Img_Compress\Ilove_Img_Compress_I18n;
+use Iloveimg\Iloveimg;
+
+// Client identifier sent as the "v" parameter on every iLoveIMG API request, so the API can tell
+// which plugin and version is calling. Ilove_Img_Compress_Plugin::VERSION is the single source of truth.
+define( 'ILOVE_IMG_COMPRESS_API_CLIENT_VERSION', 'iloveimg-wp-compress.' . Ilove_Img_Compress_Plugin::VERSION );
+
+// setClientVersion() is not in the upstream SDK: it is added by patches/iloveimg-php-client-version.patch.
+Iloveimg::setClientVersion( ILOVE_IMG_COMPRESS_API_CLIENT_VERSION );
 
 add_action( 'plugins_loaded', 'ilove_img_compress_custom_admin_settings' );
 

@@ -2,6 +2,7 @@
 namespace Ilove_Img_Compress;
 
 use Iloveimg\CompressImageTask;
+use Iloveimg\Iloveimg;
 use Iloveimg\ResizeImageTask;
 
 /**
@@ -79,8 +80,9 @@ class Ilove_Img_Compress_Process {
 
             $image_watermark_processing = $wpdb->get_var( "SELECT COUNT(*) FROM $wpdb->postmeta WHERE meta_key = 'iloveimg_status_watermark' AND meta_value = 1 AND post_id =  " . $images_id ); // phpcs:ignore
 
-            if ( $files_processing < ILOVE_IMG_COMPRESS_NUM_MAX_FILES && 0 === (int) $image_watermark_processing ) {
+            if ( $files_processing < (int) apply_filters( 'ilove_img_compress_num_max_files', ILOVE_IMG_COMPRESS_NUM_MAX_FILES ) && 0 === (int) $image_watermark_processing ) {
                 update_post_meta( $images_id, 'iloveimg_status_compress', 1 ); // status compressing
+                update_post_meta( $images_id, 'iloveimg_compress_started', time() );
 
                 $_sizes = get_intermediate_image_sizes();
 
@@ -131,6 +133,8 @@ class Ilove_Img_Compress_Process {
                                     $metadata['height'] = $resize['height'];
 
                                 } else {
+                                    // The SDK client version is a static shared with sibling iLove plugins: set it right before each task.
+                                    Iloveimg::setClientVersion( ILOVE_IMG_COMPRESS_API_CLIENT_VERSION );
                                     $my_task = new ResizeImageTask( $this->proyect_public, $this->secret_key );
                                     $file    = $my_task->addFile( $path_file );
                                     $my_task->setPixelsWidth( $options_compress['iloveimg_field_size_full_width'] );
@@ -144,6 +148,8 @@ class Ilove_Img_Compress_Process {
                                 wp_update_attachment_metadata( $images_id, $metadata );
                             }
                         }
+                        // The SDK client version is a static shared with sibling iLove plugins: set it right before each task.
+                        Iloveimg::setClientVersion( ILOVE_IMG_COMPRESS_API_CLIENT_VERSION );
                         $my_task          = new CompressImageTask( $this->proyect_public, $this->secret_key );
                         $file             = $my_task->addFile( $path_file );
                         $execute_compress = $my_task->execute();
@@ -169,6 +175,9 @@ class Ilove_Img_Compress_Process {
 
             } else {
                 update_post_meta( $images_id, 'iloveimg_status_compress', 3 ); // status queue
+                // Stamp the started time so reset_if_stale() treats this queued row as fresh
+                // and does not immediately reset it to 0 — mirrors watermark's behaviour.
+                update_post_meta( $images_id, 'iloveimg_compress_started', time() );
 
                 return array(
                     'error'     => true,
@@ -177,6 +186,7 @@ class Ilove_Img_Compress_Process {
             }
 		} catch ( \Exception $e ) {
             update_post_meta( $images_id, 'iloveimg_status_compress', 0 );
+            delete_post_meta( $images_id, 'iloveimg_compress_started' );
             error_log('Exception on Compress Method: ' . print_r($e, true)); // phpcs:ignore
 
             $error_msg = __( 'Could not process the request.', 'iloveimg' );
