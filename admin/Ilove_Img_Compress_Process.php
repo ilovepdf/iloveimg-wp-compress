@@ -2,7 +2,6 @@
 namespace Ilove_Img_Compress;
 
 use Iloveimg\CompressImageTask;
-use Iloveimg\Iloveimg;
 use Iloveimg\ResizeImageTask;
 
 /**
@@ -133,8 +132,6 @@ class Ilove_Img_Compress_Process {
                                     $metadata['height'] = $resize['height'];
 
                                 } else {
-                                    // iLoveIMG binds "v" to the task at start and rejects any plugin-branded value across the task lifecycle (download 400), so force the SDK native "v". Plugin version is reported on login/register/account requests instead.
-                                    Iloveimg::setClientVersion( null );
                                     $my_task = new ResizeImageTask( $this->proyect_public, $this->secret_key );
                                     $file    = $my_task->addFile( $path_file );
                                     $my_task->setPixelsWidth( $options_compress['iloveimg_field_size_full_width'] );
@@ -148,8 +145,6 @@ class Ilove_Img_Compress_Process {
                                 wp_update_attachment_metadata( $images_id, $metadata );
                             }
                         }
-                        // iLoveIMG binds "v" to the task at start and rejects any plugin-branded value across the task lifecycle (download 400), so force the SDK native "v". Plugin version is reported on login/register/account requests instead.
-                        Iloveimg::setClientVersion( null );
                         $my_task          = new CompressImageTask( $this->proyect_public, $this->secret_key );
                         $file             = $my_task->addFile( $path_file );
                         $execute_compress = $my_task->execute();
