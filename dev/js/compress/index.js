@@ -278,7 +278,10 @@ export function statusCompressing( element, index, timesIntervals ) {
 						}
 						refreshOverviewPanel();
 					} else {
-						showAdminNotice( __( 'Could not compress image.', 'iloveimg' ), 'error' );
+						if ( ! notifiedIds.has( pollId ) ) {
+							notifiedIds.add( pollId );
+							showAdminNotice( __( 'Could not compress image.', 'iloveimg' ), 'error' );
+						}
 					}
 				}
 			}
@@ -299,7 +302,11 @@ export function statusCompressing( element, index, timesIntervals ) {
 				$element.data( 'iloveimg-fail-count', 0 );
 				container.find( 'button.iloveimg-compress' ).removeAttr( 'disabled' );
 				container.find( '.iloveimg-spinner' ).hide();
-				showAdminNotice( failedMsg, 'error' );
+				var pollId = $element.data( 'id' ) || $element.attr( 'data-id' );
+				if ( ! notifiedIds.has( pollId ) ) {
+					notifiedIds.add( pollId );
+					showAdminNotice( failedMsg, 'error' );
+				}
 			}
 		},
 	} );
