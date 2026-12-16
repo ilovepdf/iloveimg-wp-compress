@@ -136,7 +136,7 @@ function ilove_img_verify_query_v( $request ) {
 function ilove_img_verify_project_keys() {
     if ( get_option( 'iloveimg_proyect' ) ) {
         $proyect = explode( '#', (string) get_option( 'iloveimg_proyect' ) );
-        return array( $proyect[0] ?? '', $proyect[1] ?? '' );
+        return array( $proyect[0], $proyect[1] ?? '' );
     }
 
     if ( get_option( 'iloveimg_account' ) ) {
