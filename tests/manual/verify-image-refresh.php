@@ -47,7 +47,7 @@ use Ilove_Img_Compress\Ilove_Img_Compress_Resources;
  * @param mixed  $expected Value required.
  * @return int Failures recorded so far (0 when everything passed).
  */
-function ilove_img_verify_check( $label, $actual, $expected ) {
+function ilove_img_refresh_check( $label, $actual, $expected ) {
     static $failures = 0;
 
     $passed = $actual === $expected;
@@ -67,7 +67,7 @@ function ilove_img_verify_check( $label, $actual, $expected ) {
  *
  * @param object $instance The object whose callbacks are removed.
  */
-function ilove_img_verify_unhook( $instance ) {
+function ilove_img_refresh_unhook( $instance ) {
     global $wp_filter;
 
     foreach ( $wp_filter as $hook_name => $hook ) {
@@ -88,7 +88,7 @@ function ilove_img_verify_unhook( $instance ) {
  * @param string $url The URL.
  * @return string The version, or an empty string if there is none.
  */
-function ilove_img_verify_version_of( $url ) {
+function ilove_img_refresh_version_of( $url ) {
     $query = array();
     wp_parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $query );
 
@@ -101,9 +101,9 @@ function ilove_img_verify_version_of( $url ) {
  * @param array<int, string> $urls URLs.
  * @return bool True when the list is not empty and each URL has iloveimg_v.
  */
-function ilove_img_verify_all_versioned( array $urls ) {
+function ilove_img_refresh_all_versioned( array $urls ) {
     foreach ( $urls as $url ) {
-        if ( '' === ilove_img_verify_version_of( $url ) ) {
+        if ( '' === ilove_img_refresh_version_of( $url ) ) {
             return false;
         }
     }
@@ -117,7 +117,7 @@ function ilove_img_verify_all_versioned( array $urls ) {
  * @param int    $id   Attachment ID.
  * @param string $path Absolute path of the full-size file.
  */
-function ilove_img_verify_paths( $id, $path ) {
+function ilove_img_refresh_paths( $id, $path ) {
     $uploads = wp_get_upload_dir();
     $base    = $uploads['baseurl'];
     $plain   = wp_get_attachment_url( $id );
@@ -125,26 +125,26 @@ function ilove_img_verify_paths( $id, $path ) {
 
     $get = array( Ilove_Img_Compress_Resources::class, 'get_upload_path_from_url' );
 
-    ilove_img_verify_check( 'path: plain URL', $get( $plain ), $path );
-    ilove_img_verify_check( 'path: ?iloveimg_v=', $get( $plain . '?iloveimg_v=1-2' ), $path );
-    ilove_img_verify_check( 'path: #fragment', $get( $plain . '#frag' ), $path );
-    ilove_img_verify_check( 'path: http', $get( 'http:' . $no_http ), $path );
-    ilove_img_verify_check( 'path: https', $get( 'https:' . $no_http ), $path );
-    ilove_img_verify_check( 'path: protocol-relative', $get( $no_http ), $path );
-    ilove_img_verify_check( 'path: %20 decoded', $get( $base . '/a%20b.png' ), trailingslashit( $uploads['basedir'] ) . 'a b.png' );
-    ilove_img_verify_check( 'path: ".." segment rejected', $get( $base . '/../wp-config.php' ), '' );
-    ilove_img_verify_check( 'path: "%2e%2e" rejected', $get( $base . '/%2e%2e/wp-config.php' ), '' );
-    ilove_img_verify_check( 'path: NUL rejected', $get( $base . '/a.png%00.php' ), '' );
-    ilove_img_verify_check( 'path: outside uploads rejected', $get( 'https://example.org/wp-content/uploads/a.png' ), '' );
-    ilove_img_verify_check( 'path: bare base URL rejected', $get( $base ), '' );
-    ilove_img_verify_check( 'path: bare base URL with slash rejected', $get( $base . '/' ), '' );
+    ilove_img_refresh_check( 'path: plain URL', $get( $plain ), $path );
+    ilove_img_refresh_check( 'path: ?iloveimg_v=', $get( $plain . '?iloveimg_v=1-2' ), $path );
+    ilove_img_refresh_check( 'path: #fragment', $get( $plain . '#frag' ), $path );
+    ilove_img_refresh_check( 'path: http', $get( 'http:' . $no_http ), $path );
+    ilove_img_refresh_check( 'path: https', $get( 'https:' . $no_http ), $path );
+    ilove_img_refresh_check( 'path: protocol-relative', $get( $no_http ), $path );
+    ilove_img_refresh_check( 'path: %20 decoded', $get( $base . '/a%20b.png' ), trailingslashit( $uploads['basedir'] ) . 'a b.png' );
+    ilove_img_refresh_check( 'path: ".." segment rejected', $get( $base . '/../wp-config.php' ), '' );
+    ilove_img_refresh_check( 'path: "%2e%2e" rejected', $get( $base . '/%2e%2e/wp-config.php' ), '' );
+    ilove_img_refresh_check( 'path: NUL rejected', $get( $base . '/a.png%00.php' ), '' );
+    ilove_img_refresh_check( 'path: outside uploads rejected', $get( 'https://example.org/wp-content/uploads/a.png' ), '' );
+    ilove_img_refresh_check( 'path: bare base URL rejected', $get( $base ), '' );
+    ilove_img_refresh_check( 'path: bare base URL with slash rejected', $get( $base . '/' ), '' );
 
     $resolve = new ReflectionMethod( Ilove_Img_Compress_Process::class, 'resolve_source_path' );
     $resolve->setAccessible( true );
     $process = ( new ReflectionClass( Ilove_Img_Compress_Process::class ) )->newInstanceWithoutConstructor();
 
     $resolved = $resolve->invoke( $process, $plain . '?iloveimg_v=1-2' );
-    ilove_img_verify_check( 'resolve_source_path: versioned URL resolves to an existing file', is_string( $resolved ) && is_file( $resolved ) && $resolved === $path, true );
+    ilove_img_refresh_check( 'resolve_source_path: versioned URL resolves to an existing file', is_string( $resolved ) && is_file( $resolved ) && $resolved === $path, true );
 }
 
 /**
@@ -154,62 +154,62 @@ function ilove_img_verify_paths( $id, $path ) {
  * @param string                    $path   Absolute path of the full-size file.
  * @param Ilove_Img_Compress_Plugin $plugin Plugin instance used to register the filters.
  */
-function ilove_img_verify_versions( $id, $path, $plugin ) {
+function ilove_img_refresh_versions( $id, $path, $plugin ) {
     $base  = wp_get_upload_dir()['baseurl'];
     $plain = wp_get_attachment_url( $id );
 
     $v1 = Ilove_Img_Compress_Resources::get_file_version( $path );
-    ilove_img_verify_check( 'version format <mtime>-<size>', 1 === preg_match( '/^\d+-\d+$/', $v1 ), true );
+    ilove_img_refresh_check( 'version format <mtime>-<size>', 1 === preg_match( '/^\d+-\d+$/', $v1 ), true );
 
     $original_bytes = (string) file_get_contents( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
     file_put_contents( $path, $original_bytes . 'x' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
     $v2 = Ilove_Img_Compress_Resources::get_file_version( $path );
-    ilove_img_verify_check( 'version changes after a rewrite with different bytes', '' !== $v2 && $v2 !== $v1, true );
+    ilove_img_refresh_check( 'version changes after a rewrite with different bytes', '' !== $v2 && $v2 !== $v1, true );
 
     $missing = $base . '/does-not-exist-' . $id . '.png';
-    ilove_img_verify_check( 'missing file: URL unchanged', Ilove_Img_Compress_Resources::add_version_to_url( $missing ), $missing );
+    ilove_img_refresh_check( 'missing file: URL unchanged', Ilove_Img_Compress_Resources::add_version_to_url( $missing ), $missing );
 
     $replaced = Ilove_Img_Compress_Resources::add_version_to_url( $plain . '?iloveimg_v=old' );
-    ilove_img_verify_check( 'existing iloveimg_v replaced, not duplicated', 1 === substr_count( $replaced, 'iloveimg_v=' ) && ilove_img_verify_version_of( $replaced ) === $v2, true );
+    ilove_img_refresh_check( 'existing iloveimg_v replaced, not duplicated', 1 === substr_count( $replaced, 'iloveimg_v=' ) && ilove_img_refresh_version_of( $replaced ) === $v2, true );
 
     $kept = Ilove_Img_Compress_Resources::add_version_to_url( $plain . '?foo=1' );
-    ilove_img_verify_check( 'other query args kept', false !== strpos( $kept, 'foo=1' ) && ilove_img_verify_version_of( $kept ) === $v2, true );
+    ilove_img_refresh_check( 'other query args kept', false !== strpos( $kept, 'foo=1' ) && ilove_img_refresh_version_of( $kept ) === $v2, true );
 
     // WP-CLI never fires admin_init, so register the filters explicitly.
     $plugin->register_image_version_filters();
 
     $src = wp_get_attachment_image_src( $id, 'full' );
-    ilove_img_verify_check( 'image src carries iloveimg_v', is_array( $src ) && ilove_img_verify_version_of( $src[0] ) === $v2, true );
+    ilove_img_refresh_check( 'image src carries iloveimg_v', is_array( $src ) && ilove_img_refresh_version_of( $src[0] ) === $v2, true );
 
     $urls = array();
     foreach ( explode( ',', (string) wp_get_attachment_image_srcset( $id, 'full' ) ) as $candidate ) {
         $parts  = preg_split( '/\s+/', trim( $candidate ) );
         $urls[] = false === $parts ? '' : (string) $parts[0];
     }
-    ilove_img_verify_check( 'every srcset candidate carries iloveimg_v', ilove_img_verify_all_versioned( $urls ), true );
+    ilove_img_refresh_check( 'every srcset candidate carries iloveimg_v', ilove_img_refresh_all_versioned( $urls ), true );
 
     $js      = wp_prepare_attachment_for_js( $id );
     $js_urls = array();
     foreach ( is_array( $js ) ? (array) $js['sizes'] : array() as $size ) {
         $js_urls[] = (string) $size['url'];
     }
-    ilove_img_verify_check( 'media modal sizes carry iloveimg_v', ilove_img_verify_all_versioned( $js_urls ), true );
-    ilove_img_verify_check( 'media modal top-level url has no iloveimg_v', is_array( $js ) ? ilove_img_verify_version_of( (string) $js['url'] ) : 'no-js', '' );
+    ilove_img_refresh_check( 'media modal sizes carry iloveimg_v', ilove_img_refresh_all_versioned( $js_urls ), true );
+    ilove_img_refresh_check( 'media modal top-level url has no iloveimg_v', is_array( $js ) ? ilove_img_refresh_version_of( (string) $js['url'] ) : 'no-js', '' );
 
     // Simulated restore: the original bytes come back, so the version changes again.
     file_put_contents( $path, $original_bytes ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
     $v3  = Ilove_Img_Compress_Resources::get_file_version( $path );
     $src = wp_get_attachment_image_src( $id, 'full' );
-    ilove_img_verify_check( 'version changes again after a simulated restore', is_array( $src ) && $v3 !== $v2 && ilove_img_verify_version_of( $src[0] ) === $v3, true );
+    ilove_img_refresh_check( 'version changes again after a simulated restore', is_array( $src ) && $v3 !== $v2 && ilove_img_refresh_version_of( $src[0] ) === $v3, true );
 
     // Capability gate: calling admin_init() as a logged-out user must register no version filter.
-    ilove_img_verify_unhook( $plugin );
+    ilove_img_refresh_unhook( $plugin );
     wp_set_current_user( 0 );
     $plugin->admin_init();
-    ilove_img_verify_check( 'logged-out admin_init() registers no src filter', has_filter( 'wp_get_attachment_image_src', array( $plugin, 'filter_image_src_version' ) ), false );
-    ilove_img_verify_check( 'logged-out admin_init() registers no srcset filter', has_filter( 'wp_calculate_image_srcset', array( $plugin, 'filter_srcset_version' ) ), false );
-    ilove_img_verify_check( 'logged-out admin_init() registers no js filter', has_filter( 'wp_prepare_attachment_for_js', array( $plugin, 'filter_attachment_js_version' ) ), false );
-    ilove_img_verify_unhook( $plugin );
+    ilove_img_refresh_check( 'logged-out admin_init() registers no src filter', has_filter( 'wp_get_attachment_image_src', array( $plugin, 'filter_image_src_version' ) ), false );
+    ilove_img_refresh_check( 'logged-out admin_init() registers no srcset filter', has_filter( 'wp_calculate_image_srcset', array( $plugin, 'filter_srcset_version' ) ), false );
+    ilove_img_refresh_check( 'logged-out admin_init() registers no js filter', has_filter( 'wp_prepare_attachment_for_js', array( $plugin, 'filter_attachment_js_version' ) ), false );
+    ilove_img_refresh_unhook( $plugin );
 }
 
 /**
@@ -218,7 +218,7 @@ function ilove_img_verify_versions( $id, $path, $plugin ) {
  * @param int                       $id     Attachment ID.
  * @param Ilove_Img_Compress_Plugin $plugin Plugin instance used to register the filters.
  */
-function ilove_img_verify_fragment( $id, $plugin ) {
+function ilove_img_refresh_fragment( $id, $plugin ) {
     update_post_meta(
         $id,
         'iloveimg_compress',
@@ -240,7 +240,7 @@ function ilove_img_verify_fragment( $id, $plugin ) {
     };
 
     $fragment = $render();
-    ilove_img_verify_check( 'fragment keeps iloveimg__badge__percent', false !== strpos( $fragment, 'iloveimg__badge__percent' ), true );
+    ilove_img_refresh_check( 'fragment keeps iloveimg__badge__percent', false !== strpos( $fragment, 'iloveimg__badge__percent' ), true );
 
     $map_ok = false;
     if ( 1 === preg_match( '/data-iloveimg-compress-image-urls="([^"]*)"/', $fragment, $matches ) ) {
@@ -254,7 +254,7 @@ function ilove_img_verify_fragment( $id, $plugin ) {
             }
         }
     }
-    ilove_img_verify_check( 'fragment URL map: keys without query, values versioned', $map_ok, true );
+    ilove_img_refresh_check( 'fragment URL map: keys without query, values versioned', $map_ok, true );
 
     // Fake the backup state with pre_option_* filters; removed right after each render.
     $set_backup   = function ( $on ) use ( $id ) {
@@ -279,12 +279,12 @@ function ilove_img_verify_fragment( $id, $plugin ) {
     $set_backup( true );
     $with_backup = $render();
     $clear_backup();
-    ilove_img_verify_check( 'restore button present with backup on and image in the restore list', false !== strpos( $with_backup, 'iloveimg_restore_button' ), true );
+    ilove_img_refresh_check( 'restore button present with backup on and image in the restore list', false !== strpos( $with_backup, 'iloveimg_restore_button' ), true );
 
     $set_backup( false );
     $without_backup = $render();
     $clear_backup();
-    ilove_img_verify_check( 'restore button absent without a backup', false === strpos( $without_backup, 'iloveimg_restore_button' ), true );
+    ilove_img_refresh_check( 'restore button absent without a backup', false === strpos( $without_backup, 'iloveimg_restore_button' ), true );
 }
 
 // ---------------------------------------------------------------------------
@@ -305,57 +305,57 @@ require_once ABSPATH . 'wp-admin/includes/media.php';
 // bound to any plugin instance and use a fresh one for the filters under test.
 global $wp_filter;
 if ( isset( $wp_filter['wp_generate_attachment_metadata'] ) ) {
-    foreach ( $wp_filter['wp_generate_attachment_metadata']->callbacks as $ilove_img_verify_priority => $ilove_img_verify_callbacks ) {
-        foreach ( $ilove_img_verify_callbacks as $ilove_img_verify_callback ) {
-            $ilove_img_verify_fn = $ilove_img_verify_callback['function'];
-            if ( is_array( $ilove_img_verify_fn ) && $ilove_img_verify_fn[0] instanceof Ilove_Img_Compress_Plugin ) {
-                remove_filter( 'wp_generate_attachment_metadata', $ilove_img_verify_fn, $ilove_img_verify_priority );
+    foreach ( $wp_filter['wp_generate_attachment_metadata']->callbacks as $ilove_img_refresh_priority => $ilove_img_refresh_callbacks ) {
+        foreach ( $ilove_img_refresh_callbacks as $ilove_img_refresh_callback ) {
+            $ilove_img_refresh_fn = $ilove_img_refresh_callback['function'];
+            if ( is_array( $ilove_img_refresh_fn ) && $ilove_img_refresh_fn[0] instanceof Ilove_Img_Compress_Plugin ) {
+                remove_filter( 'wp_generate_attachment_metadata', $ilove_img_refresh_fn, $ilove_img_refresh_priority );
             }
         }
     }
 }
 
-$ilove_img_verify_plugin = new Ilove_Img_Compress_Plugin();
-ilove_img_verify_unhook( $ilove_img_verify_plugin );
+$ilove_img_refresh_plugin = new Ilove_Img_Compress_Plugin();
+ilove_img_refresh_unhook( $ilove_img_refresh_plugin );
 
-$ilove_img_verify_uploads = wp_get_upload_dir();
-$ilove_img_verify_file    = trailingslashit( $ilove_img_verify_uploads['path'] ) . 'iloveimg-verify-refresh-' . wp_generate_password( 6, false ) . '.png';
-$ilove_img_verify_image   = imagecreatetruecolor( 1400, 1400 );
-imagefilledrectangle( $ilove_img_verify_image, 0, 0, 1400, 1400, (int) imagecolorallocate( $ilove_img_verify_image, 30, 120, 200 ) );
-imagepng( $ilove_img_verify_image, $ilove_img_verify_file );
+$ilove_img_refresh_uploads = wp_get_upload_dir();
+$ilove_img_refresh_file    = trailingslashit( $ilove_img_refresh_uploads['path'] ) . 'iloveimg-verify-refresh-' . wp_generate_password( 6, false ) . '.png';
+$ilove_img_refresh_image   = imagecreatetruecolor( 1400, 1400 );
+imagefilledrectangle( $ilove_img_refresh_image, 0, 0, 1400, 1400, (int) imagecolorallocate( $ilove_img_refresh_image, 30, 120, 200 ) );
+imagepng( $ilove_img_refresh_image, $ilove_img_refresh_file );
 
-$ilove_img_verify_id = wp_insert_attachment(
+$ilove_img_refresh_id = wp_insert_attachment(
     array(
         'post_mime_type' => 'image/png',
         'post_title'     => 'iloveimg verify image refresh',
         'post_status'    => 'inherit',
     ),
-    $ilove_img_verify_file
+    $ilove_img_refresh_file
 );
 
 try {
-    if ( ! $ilove_img_verify_id ) {
+    if ( ! $ilove_img_refresh_id ) {
         throw new RuntimeException( 'Could not create the temporary attachment.' );
     }
 
-    wp_update_attachment_metadata( $ilove_img_verify_id, wp_generate_attachment_metadata( $ilove_img_verify_id, $ilove_img_verify_file ) );
+    wp_update_attachment_metadata( $ilove_img_refresh_id, wp_generate_attachment_metadata( $ilove_img_refresh_id, $ilove_img_refresh_file ) );
 
-    ilove_img_verify_paths( $ilove_img_verify_id, $ilove_img_verify_file );
-    ilove_img_verify_versions( $ilove_img_verify_id, $ilove_img_verify_file, $ilove_img_verify_plugin );
-    ilove_img_verify_fragment( $ilove_img_verify_id, $ilove_img_verify_plugin );
+    ilove_img_refresh_paths( $ilove_img_refresh_id, $ilove_img_refresh_file );
+    ilove_img_refresh_versions( $ilove_img_refresh_id, $ilove_img_refresh_file, $ilove_img_refresh_plugin );
+    ilove_img_refresh_fragment( $ilove_img_refresh_id, $ilove_img_refresh_plugin );
 } catch ( Throwable $e ) {
-    ilove_img_verify_check( 'unexpected error: ' . $e->getMessage(), true, false );
+    ilove_img_refresh_check( 'unexpected error: ' . $e->getMessage(), true, false );
     fwrite( STDERR, '[FAIL] ' . $e->getMessage() . PHP_EOL ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
 } finally {
-    ilove_img_verify_unhook( $ilove_img_verify_plugin );
+    ilove_img_refresh_unhook( $ilove_img_refresh_plugin );
     remove_all_filters( 'pre_option_iloveimg_options_compress' );
     remove_all_filters( 'pre_option_iloveimg_images_to_restore' );
-    if ( $ilove_img_verify_id > 0 ) {
-        wp_delete_attachment( $ilove_img_verify_id, true );
+    if ( $ilove_img_refresh_id > 0 ) {
+        wp_delete_attachment( $ilove_img_refresh_id, true );
     }
 }
 
-if ( ilove_img_verify_check( 'all checks', true, true ) > 0 ) {
+if ( ilove_img_refresh_check( 'all checks', true, true ) > 0 ) {
     fwrite( STDERR, 'Some checks FAILED.' . PHP_EOL ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
     exit( 1 );
 }
