@@ -1,0 +1,117 @@
+diff --git a/src/Iloveimg.php b/src/Iloveimg.php
+--- a/src/Iloveimg.php
++++ b/src/Iloveimg.php
+@@ -36,6 +36,29 @@
+ 
+     const VERSION = 'php.1.2.0';
+ 
++    /**
++     * @var string|null Client identifier sent as the "v" parameter. Null means VERSION.
++     */
++    private static $clientVersion = null;
++
++    /**
++     * Sets the client identifier sent as the "v" parameter on every request.
++     *
++     * @param string|null $clientVersion e.g. 'iloveimg-wp-compress.3.0.0'. Null restores the SDK default.
++     */
++    public static function setClientVersion(?string $clientVersion): void
++    {
++        self::$clientVersion = $clientVersion;
++    }
++
++    /**
++     * @return string The client identifier sent as the "v" parameter.
++     */
++    public static function getClientVersion(): string
++    {
++        return self::$clientVersion ?? self::VERSION;
++    }
++
+     public $token = null;
+ 
+     /*
+@@ -373,7 +396,7 @@
+ 
+     private function getUpdatedInfo(): object
+     {
+-        $data = array('v' => self::VERSION);
++        $data = array('v' => self::getClientVersion());
+         $body = ['form_params' => $data];
+         $response = self::sendRequest('get', 'info', $body);
+         $this->info = json_decode($response->getBody());
+diff --git a/src/ImageTask.php b/src/ImageTask.php
+--- a/src/ImageTask.php
++++ b/src/ImageTask.php
+@@ -95,7 +95,7 @@
+         if ($this->tool == null) {
+             throw new StartException('Tool must be set');
+         }
+-        $data = ['v' => self::VERSION];
++        $data = ['v' => self::getClientVersion()];
+         $body = ['form_params' => $data];
+         $response = parent::sendRequest('get', 'start/' . $this->tool, $body);
+         try {
+@@ -114,7 +114,7 @@
+     public function next(string $nextTool): self
+     {
+         $data = [
+-            'v' => self::VERSION,
++            'v' => self::getClientVersion(),
+             'task' => $this->getTaskId(),
+             'tool' => $nextTool
+         ];
+@@ -225,7 +225,7 @@
+                     'filename' => basename($filepath)
+                 ],
+                 ['name' => 'task', 'contents' => $task],
+-                ['name' => 'v', 'contents' => self::VERSION]
++                ['name' => 'v', 'contents' => self::getClientVersion()]
+             ],
+         ];
+ 
+@@ -264,7 +264,7 @@
+         $body = [
+             'multipart' => [
+                 ['name' => 'task', 'contents' => $task],
+-                ['name' => 'v', 'contents' => self::VERSION],
++                ['name' => 'v', 'contents' => self::getClientVersion()],
+                 ['name' => 'cloud_file', 'contents' => $url]
+             ],
+         ];
+@@ -378,7 +378,7 @@
+      */
+     private function downloadRequestData(string $task): ResponseInterface
+     {
+-        $data = array('v' => self::VERSION);
++        $data = array('v' => self::getClientVersion());
+         $body = ['form_params' => $data];
+         /** @psalm-suppress PossiblyNullOperand */
+         $response = parent::sendRequest('get', 'download/' . $task, $body);
+@@ -428,7 +428,7 @@
+ 
+         $data = array_merge(
+             $this->__toArray(),
+-            ['task' => $this->task, 'files' => $this->files, 'v' => self::VERSION]
++            ['task' => $this->task, 'files' => $this->files, 'v' => self::getClientVersion()]
+         );
+ 
+         //clean unwanted vars to be sent
+@@ -500,7 +500,7 @@
+         $this->validateTaskStarted();
+ 
+         if (($key = array_search($file, $this->files)) !== false) {
+-            $body = ['form_params' => ['task' => $this->getTaskId(), 'server_filename' => $file->server_filename, 'v' => self::VERSION]];
++            $body = ['form_params' => ['task' => $this->getTaskId(), 'server_filename' => $file->server_filename, 'v' => self::getClientVersion()]];
+             /** @psalm-suppress PossiblyNullOperand */
+             $this->sendRequest('delete', 'upload/' . $this->getTaskId() . '/' . $file->server_filename, $body);
+             unset($this->files[$key]);
+@@ -611,7 +611,7 @@
+             'status' => $status,
+             'custom_int' => $customInt,
+             'page' => $page,
+-            'v' => self::VERSION,
++            'v' => self::getClientVersion(),
+             'secret_key' => $this->getSecretKey()
+         ];
+ 

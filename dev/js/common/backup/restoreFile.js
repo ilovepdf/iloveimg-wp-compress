@@ -5,8 +5,9 @@ import { createDialogComponent } from '../../components';
  * Initialize restore single file functionality
  */
 export const initRestoreFile = () => {
-	jQuery('.iloveimg-compress.iloveimg_restore_button_wrapper .iloveimg_restore_button').on(
+	jQuery(document).on(
 		'click',
+		'.iloveimg-compress.iloveimg_restore_button_wrapper .iloveimg_restore_button',
 		function (event) {
 			event.preventDefault();
 

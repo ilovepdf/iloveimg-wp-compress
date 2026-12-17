@@ -33,6 +33,7 @@ use Ilove_Img_Compress\Ilove_Img_Compress_Resources;
 			</div>
 			<h4 style="margin-bottom: 0;">
 				<?php
+				/* translators: 1: original size of all images, 2: compressed size of all images. Both values are in MB. */
 				$ilove_img_compress_line_scaped_summary = esc_html_x( "Your images, summary:\nOriginal size: %1\$s\nCompressed size: %2\$s", 'Overview: image size summary', 'iloveimg' );
 				$ilove_img_compress_formatted_summary   = nl2br( $ilove_img_compress_line_scaped_summary );
 				$ilove_img_compress_allowed_tags        = array(
@@ -44,7 +45,6 @@ use Ilove_Img_Compress\Ilove_Img_Compress_Resources;
 				printf(
 					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Already escaped via wp_kses above
 					$ilove_img_compress_output_html,
-					/* translators: %s optimized size */
 					'<strong>' . (float) round( $ilove_img_images_sizes[0] / 1024 / 1024, 2 ) . ' MB</strong>',
 					'<strong>' . (float) round( $ilove_img_images_sizes[1] / 1024 / 1024, 2 ) . ' MB</strong>'
 				);
@@ -70,6 +70,7 @@ use Ilove_Img_Compress\Ilove_Img_Compress_Resources;
 			</div>
 			<h4 style="margin-bottom: 0;">
 				<?php
+				/* translators: 1: total number of images, 2: number of compressed images. */
 				$ilove_img_compress_line_scaped_summary = esc_html_x( "Your images, summary:\nTotal images: %1\$s\nCompressed images: %2\$s", 'Overview: compressed images summary', 'iloveimg' );
 				$ilove_img_compress_formatted_summary   = nl2br( $ilove_img_compress_line_scaped_summary );
 				$ilove_img_compress_allowed_tags        = array(
@@ -81,7 +82,6 @@ use Ilove_Img_Compress\Ilove_Img_Compress_Resources;
 				printf(
 					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Already escaped via wp_kses above
 					$ilove_img_compress_output_html,
-					/* translators: %s number of total images and compressed files */
 					'<strong>' . (int) Ilove_Img_Compress_Resources::get_total_images() . '</strong>',
 					'<strong>' . (int) Ilove_Img_Compress_Resources::get_files_compressed() . '</strong>'
 				);

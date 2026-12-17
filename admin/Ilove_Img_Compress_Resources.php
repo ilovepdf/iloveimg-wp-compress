@@ -15,6 +15,17 @@ use WP_Query;
 class Ilove_Img_Compress_Resources {
 
     /**
+     * Query arg that carries the file version (<mtime>-<size>) on image URLs rendered in wp-admin.
+     *
+     * The plugin overwrites images in place, so the URL must change for browsers to fetch the
+     * new bytes. Prefixed so it can never replace a third-party "v" argument.
+     *
+     * @since 3.0.0
+     * @var string
+     */
+    const IMAGE_VERSION_ARG = 'iloveimg_v';
+
+    /**
      * Get an array of image size options for image type selection.
      *
      * This method retrieves an array of image size options to be used for image type selection
@@ -267,25 +278,82 @@ class Ilove_Img_Compress_Resources {
     }
 
     /**
+     * Return the effective compression status for an attachment, resetting stale in-flight rows.
+     *
+     * Only processing (status=1) and queued (status=3) rows can get stuck; 0 and 2 are terminal and
+     * are returned unchanged.  A row is "stale" when its iloveimg_compress_started timestamp is
+     * missing or older than ILOVE_IMG_COMPRESS_PROCESS_TIMEOUT seconds.  On a cold page render an
+     * orphaned status=3 (queued) row is unconditionally reset to 0 because there is no persistent
+     * queue-drain worker; a queued state left over from a previous request will never be processed, and
+     * a missing timestamp can only mean no active worker is running.
+     *
+     * @param int  $column_id   Post/attachment ID.
+     * @param bool $page_render True when called during a cold page render (e.g. get_status_of_column()).
+     *                          A queued (status=3) row is unconditionally reset to idle on cold renders
+     *                          because there is no queue-drain worker; the queued state is only valid
+     *                          while the originating request is still alive.  Default false preserves
+     *                          existing behaviour for poll-endpoint and bulk-action callers.
+     * @return int Effective status (possibly reset to 0).
+     */
+    public static function reset_if_stale( int $column_id, bool $page_render = false ): int {
+        $status = (int) get_post_meta( $column_id, 'iloveimg_status_compress', true );
+
+        // Only processing (1) and queued (3) rows can be stuck; 0 and 2 are terminal.
+        if ( 1 !== $status && 3 !== $status ) {
+            return $status;
+        }
+
+        // On a cold page render an orphaned status=3 (queued) row must be cleared: there is
+        // no persistent queue-drain worker, so a queued state left over from a previous request
+        // will never be processed.  Status=1 is intentionally NOT cleared here — a genuinely
+        // in-flight job still writes a fresh timestamp and must stay visible as "processing".
+        if ( $page_render && 3 === $status ) {
+            update_post_meta( $column_id, 'iloveimg_status_compress', 0 );
+            delete_post_meta( $column_id, 'iloveimg_compress_started' );
+            return 0;
+        }
+
+        $started = (int) get_post_meta( $column_id, 'iloveimg_compress_started', true );
+
+        // Fresh, genuinely in-flight job: leave it alone to avoid racing the worker.
+        if ( $started && ( time() - $started ) < ILOVE_IMG_COMPRESS_PROCESS_TIMEOUT ) {
+            return $status;
+        }
+
+        // Stale (timed out) or legacy row with no timestamp: treat as failed → idle.
+        update_post_meta( $column_id, 'iloveimg_status_compress', 0 );
+        delete_post_meta( $column_id, 'iloveimg_compress_started' );
+        return 0;
+    }
+
+    /**
      * Get and display the status of image compression for a specific attachment column.
      *
      * This method retrieves and displays the status of image compression for a specific attachment
      * column identified by its column ID. It checks the image's MIME type and the status of compression
      * and provides relevant actions or information to the user.
      *
-     * @param int $column_id The ID of the attachment column in the WordPress media library.
+     * @param int  $column_id   The ID of the attachment column in the WordPress media library.
+     * @param bool $page_render Whether to allow reset_if_stale to reset stale/orphaned statuses.
+     *                          Defaults to true (existing behaviour for all current callers).
+     *                          Pass false to suppress only the unconditional status=3 orphan reset;
+     *                          stale/timed-out rows (expired processing timestamp) are still reset
+     *                          to 0 regardless.
      *
      * @since 1.0.0
      */
-    public static function get_status_of_column( $column_id ) {
+    public static function get_status_of_column( int $column_id, bool $page_render = true ) {
 
         $post = get_post( $column_id );
 
-        $img_nonce = Ilove_Img_Compress_Plugin::get_img_nonce();
+        $img_nonce = wp_create_nonce( 'iloveimg_compress_nonce' );
 
         if ( in_array( $post->post_mime_type, Ilove_Img_Compress_Plugin::$accepted_file_format, true ) ) :
-            $_sizes            = get_post_meta( $column_id, 'iloveimg_compress', true );
-            $status_compress   = (int) get_post_meta( $column_id, 'iloveimg_status_compress', true );
+            $_sizes = get_post_meta( $column_id, 'iloveimg_compress', true );
+            // reset_if_stale( …, $page_render ) resets timed-out 1/3 rows AND orphaned status=3
+            // rows to 0 when $page_render is true (the default), so the button renders as enabled
+            // and no .iloveimg_compressing poll div is emitted.  Pass false to skip the reset.
+            $status_compress   = self::reset_if_stale( $column_id, $page_render );
             $images_compressed = self::get_sizes_compressed( $column_id );
 
             if ( $_sizes && $images_compressed ) :
@@ -589,6 +657,140 @@ class Ilove_Img_Compress_Resources {
     }
 
     /**
+     * Map a URL inside the uploads folder to its absolute file path.
+     *
+     * Ignores the scheme, the query string, the fragment and percent-encoding, so versioned
+     * (?iloveimg_v=) and https-rewritten URLs still resolve.
+     *
+     * @param string $url The image URL.
+     *
+     * @return string The absolute file path, or an empty string when the URL is outside uploads or unsafe.
+     *
+     * @since 3.0.0
+     */
+    public static function get_upload_path_from_url( string $url ): string {
+        $uploads = wp_get_upload_dir();
+        if ( empty( $uploads['baseurl'] ) || empty( $uploads['basedir'] ) ) {
+            return '';
+        }
+
+        $url     = rawurldecode( (string) strtok( (string) preg_replace( '#^https?:#i', '', $url ), '?#' ) );
+        $baseurl = trailingslashit( (string) preg_replace( '#^https?:#i', '', $uploads['baseurl'] ) );
+
+        if ( 0 !== strpos( $url, $baseurl ) ) {
+            return '';
+        }
+
+        $relative = substr( $url, strlen( $baseurl ) );
+
+        // Never let a decoded URL escape the uploads folder or smuggle a NUL byte into a file call.
+        if ( '' === $relative || false !== strpos( $relative, "\0" ) || in_array( '..', explode( '/', str_replace( '\\', '/', $relative ) ), true ) ) {
+            return '';
+        }
+
+        return trailingslashit( $uploads['basedir'] ) . $relative;
+    }
+
+    /**
+     * Get the version of a file: its modification time and size, as "<mtime>-<size>".
+     *
+     * The size is included so an overwrite within the same second still changes the version.
+     * The stat cache is cleared first because the done fragment is rendered in the same request
+     * that overwrote the files.
+     *
+     * @param string $path The absolute file path.
+     *
+     * @return string The "<mtime>-<size>" version, or an empty string when the file does not exist.
+     *
+     * @since 3.0.0
+     */
+    public static function get_file_version( string $path ): string {
+        if ( '' === $path ) {
+            return '';
+        }
+
+        clearstatcache( true, $path );
+
+        if ( ! is_file( $path ) ) {
+            return '';
+        }
+
+        $stat = stat( $path );
+
+        return false === $stat ? '' : (int) $stat['mtime'] . '-' . (int) $stat['size'];
+    }
+
+    /**
+     * Add the file version to an image URL so browsers fetch it again after it changes.
+     *
+     * Idempotent: an existing version arg is replaced, and other query args are kept.
+     *
+     * @param string $url The image URL.
+     *
+     * @return string The versioned URL, or the URL unchanged when it does not map to a file in uploads.
+     *
+     * @since 3.0.0
+     */
+    public static function add_version_to_url( string $url ): string {
+        $version = self::get_file_version( self::get_upload_path_from_url( $url ) );
+        if ( '' === $version ) {
+            return $url;
+        }
+
+        return add_query_arg( self::IMAGE_VERSION_ARG, $version, $url );
+    }
+
+    /**
+     * Render a hidden element mapping each size's URL to its current versioned URL.
+     *
+     * The JS done-handler uses it to refresh the row's <img> src and srcset in place.
+     *
+     * @param int $image_id The attachment ID.
+     *
+     * @return void
+     *
+     * @since 3.0.0
+     */
+    public static function render_image_urls( int $image_id ): void {
+        $sizes    = array( 'full' );
+        $metadata = wp_get_attachment_metadata( $image_id );
+        if ( is_array( $metadata ) && ! empty( $metadata['sizes'] ) ) {
+            $sizes = array_merge( $sizes, array_keys( $metadata['sizes'] ) );
+        }
+
+        $map = array();
+        foreach ( $sizes as $size ) {
+            $image = wp_get_attachment_image_src( $image_id, $size );
+            if ( ! is_array( $image ) || empty( $image[0] ) ) {
+                continue;
+            }
+
+            $base         = (string) strtok( $image[0], '?#' );
+            $map[ $base ] = self::add_version_to_url( $image[0] );
+        }
+
+        echo '<span class="iloveimg-compress-image-urls" hidden data-iloveimg-compress-image-urls="' . esc_attr( (string) wp_json_encode( (object) $map ) ) . '"></span>';
+    }
+
+    /**
+     * Render the fragment returned when a compress job is done.
+     *
+     * Matches a done row rendered on page load (details plus restore button) and adds the
+     * image URL map for the JS done-handler.
+     *
+     * @param int $image_id The attachment ID.
+     *
+     * @return void
+     *
+     * @since 3.0.0
+     */
+    public static function render_compress_done_fragment( int $image_id ): void {
+        self::render_compress_details( $image_id );
+        self::render_button_restore( $image_id );
+        self::render_image_urls( $image_id );
+    }
+
+    /**
      * Regenerate attachment metadata
      *
      * @since      2.1.0
@@ -646,5 +848,94 @@ class Ilove_Img_Compress_Resources {
         switch_to_blog( $blog_id );
         update_option( $option, $value, $autoload );
         restore_current_blog();
+    }
+
+    /**
+     * Read a numeric value from the account data returned by the iLoveAPI.
+     *
+     * @param mixed  $account       The decoded account data, which is null when the stored option is unreadable.
+     * @param string $key           The key to read.
+     * @param int    $default_value Returned when the key is missing or not numeric.
+     *
+     * @return int The value for the key.
+     *
+     * @since 3.0.0
+     */
+    public static function get_account_value( $account, $key, $default_value = 0 ) {
+
+        if ( ! is_array( $account ) || ! isset( $account[ $key ] ) || ! is_numeric( $account[ $key ] ) ) {
+            return $default_value;
+        }
+
+        return (int) $account[ $key ];
+    }
+
+    /**
+     * Get the percentage of credits used, guarded against a missing or zero limit.
+     *
+     * @param int $used  The number of credits used.
+     * @param int $limit The total number of credits available.
+     *
+     * @return float The percentage used, capped at 100.
+     *
+     * @since 3.0.0
+     */
+    public static function get_account_percent( $used, $limit ) {
+
+        $limit = (int) $limit;
+
+        if ( $limit <= 0 ) {
+            return 0;
+        }
+
+        $percent = ( (int) $used * 100 ) / $limit;
+
+        return ( $percent > 100 ) ? 100 : $percent;
+    }
+
+    /**
+     * Check whether any credit tier still has credits available.
+     *
+     * A tier the user does not have reports 0/0, which must not count as exhausted:
+     * otherwise a spent free tier reads as "out of credits" while a package still has
+     * millions of files left.
+     *
+     * @param mixed $account The decoded account data, which is null when the stored option is unreadable.
+     *
+     * @return bool True when at least one funded tier has credits remaining.
+     *
+     * @since 3.0.0
+     */
+    public static function has_credits( $account ) {
+
+        return self::get_remaining_credits( $account ) > 0;
+    }
+
+    /**
+     * Count the credits still available across every funded tier.
+     *
+     * The free tier resets monthly and is usually the first to run out, so reporting it
+     * alone makes a working account look exhausted. This is the number that decides
+     * whether files can still be processed.
+     *
+     * @param mixed $account The decoded account data, which is null when the stored option is unreadable.
+     *
+     * @return int The credits remaining.
+     *
+     * @since 3.0.0
+     */
+    public static function get_remaining_credits( $account ) {
+
+        $remaining = 0;
+
+        foreach ( array( 'free', 'package', 'subscription' ) as $tier ) {
+            $limit = self::get_account_value( $account, $tier . '_files_limit' );
+
+            if ( $limit > 0 ) {
+                $remaining += max( 0, $limit - self::get_account_value( $account, $tier . '_files_used' ) );
+            }
+        }
+
+        return $remaining;
     }
 }

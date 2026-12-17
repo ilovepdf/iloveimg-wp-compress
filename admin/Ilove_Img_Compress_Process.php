@@ -79,8 +79,9 @@ class Ilove_Img_Compress_Process {
 
             $image_watermark_processing = $wpdb->get_var( "SELECT COUNT(*) FROM $wpdb->postmeta WHERE meta_key = 'iloveimg_status_watermark' AND meta_value = 1 AND post_id =  " . $images_id ); // phpcs:ignore
 
-            if ( $files_processing < ILOVE_IMG_COMPRESS_NUM_MAX_FILES && 0 === (int) $image_watermark_processing ) {
+            if ( $files_processing < (int) apply_filters( 'ilove_img_compress_num_max_files', ILOVE_IMG_COMPRESS_NUM_MAX_FILES ) && 0 === (int) $image_watermark_processing ) {
                 update_post_meta( $images_id, 'iloveimg_status_compress', 1 ); // status compressing
+                update_post_meta( $images_id, 'iloveimg_compress_started', time() );
 
                 $_sizes = get_intermediate_image_sizes();
 
@@ -104,12 +105,18 @@ class Ilove_Img_Compress_Process {
                 }
 
                 foreach ( $_sizes as $_size ) {
-                    $path_file       = '';
-                    $image           = wp_get_attachment_image_src( $images_id, $_size );
-                    $parse_image_url = wp_parse_url( $image[0] );
+                    // C3: Guard wp_get_attachment_image_src() — returns false for missing/invalid sizes.
+                    $image = wp_get_attachment_image_src( $images_id, $_size );
+                    if ( ! is_array( $image ) || empty( $image[0] ) ) {
+                        continue;
+                    }
 
-                    if ( isset( $_SERVER['DOCUMENT_ROOT'] ) ) {
-                        $path_file = sanitize_text_field( wp_unslash( $_SERVER['DOCUMENT_ROOT'] ) ) . $parse_image_url['path'];
+                    // H4: Resolve the absolute filesystem path using wp_upload_dir(),
+                    // which is reliable in async (admin-ajax) context unlike $_SERVER['DOCUMENT_ROOT'].
+                    $path_file = $this->resolve_source_path( $image[0] );
+
+                    if ( '' === $path_file || ! file_exists( $path_file ) ) {
+                        continue;
                     }
 
                     $images[ $_size ] = array(
@@ -155,7 +162,13 @@ class Ilove_Img_Compress_Process {
                             // Always set the compressed size after compression
                             $images[ $_size ]['compressed'] = $compressed_size;
                         } else {
-                            return false;
+                            // C1: Return a proper error array so callers that test $result['error'] behave correctly.
+                            update_post_meta( $images_id, 'iloveimg_status_compress', 0 );
+                            delete_post_meta( $images_id, 'iloveimg_compress_started' );
+                            return array(
+                                'error'     => true,
+                                'error_msg' => __( 'Compression API returned no result.', 'iloveimg' ),
+                            );
                         }
 					}
                 }
@@ -169,15 +182,19 @@ class Ilove_Img_Compress_Process {
 
             } else {
                 update_post_meta( $images_id, 'iloveimg_status_compress', 3 ); // status queue
+                // Stamp the started time so reset_if_stale() treats this queued row as fresh
+                // and does not immediately reset it to 0 — mirrors watermark's behaviour.
+                update_post_meta( $images_id, 'iloveimg_compress_started', time() );
 
                 return array(
                     'error'     => true,
                     'error_msg' => __( 'Could not process the request.', 'iloveimg' ),
                 );
             }
-		} catch ( \Exception $e ) {
+        } catch ( \Throwable $e ) { // H3: catch \Throwable so PHP 8.4 TypeError/Error are caught and status is not left stuck at 1.
             update_post_meta( $images_id, 'iloveimg_status_compress', 0 );
-            error_log('Exception on Compress Method: ' . print_r($e, true)); // phpcs:ignore
+            delete_post_meta( $images_id, 'iloveimg_compress_started' );
+            error_log( 'Exception on Compress Method: ' . $e->getMessage() ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 
             $error_msg = __( 'Could not process the request.', 'iloveimg' );
 
@@ -190,5 +207,23 @@ class Ilove_Img_Compress_Process {
                 'error_msg' => $error_msg,
             );
         }
+    }
+
+    /**
+     * Resolve an attachment image URL to an absolute filesystem path.
+     *
+     * Uses the uploads dir, which is correct in both sync and async (admin-ajax)
+     * contexts, unlike $_SERVER['DOCUMENT_ROOT'] which may be absent in async requests.
+     * The scheme, query string (e.g. the ?iloveimg_v= version), fragment and
+     * percent-encoding are ignored.
+     *
+     * @param string $image_url The public URL of the attachment image.
+     *
+     * @return string The absolute filesystem path, or an empty string when the URL is outside the uploads directory.
+     *
+     * @since 3.0.0
+     */
+    private function resolve_source_path( string $image_url ): string {
+        return Ilove_Img_Compress_Resources::get_upload_path_from_url( $image_url );
     }
 }
