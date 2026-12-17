@@ -108,6 +108,90 @@ class Ilove_Img_Compress_Plugin {
 
         // Add Thickbox functionality.
         add_thickbox();
+
+        if ( current_user_can( 'upload_files' ) ) {
+            $this->register_image_version_filters();
+        }
+    }
+
+    /**
+     * Version the image URLs rendered in wp-admin so a compress or Restore shows at once.
+     *
+     * Only called from admin_init, so front-end URLs are untouched.
+     *
+     * @since 3.0.0
+     *
+     * @return void
+     */
+    public function register_image_version_filters(): void {
+        add_filter( 'wp_get_attachment_image_src', array( $this, 'filter_image_src_version' ), 10, 1 );
+        add_filter( 'wp_calculate_image_srcset', array( $this, 'filter_srcset_version' ), 10, 1 );
+        add_filter( 'wp_prepare_attachment_for_js', array( $this, 'filter_attachment_js_version' ), 10, 1 );
+    }
+
+    /**
+     * Add the file version to the URL returned by wp_get_attachment_image_src().
+     *
+     * @since 3.0.0
+     *
+     * @param array|false $image Array of image data (url, width, height, is_intermediate), or false.
+     *
+     * @return array|false The image data with a versioned URL, or the input unchanged.
+     */
+    public function filter_image_src_version( $image ) {
+        if ( is_array( $image ) && isset( $image[0] ) && is_string( $image[0] ) && '' !== $image[0] ) {
+            $image[0] = Ilove_Img_Compress_Resources::add_version_to_url( $image[0] );
+        }
+
+        return $image;
+    }
+
+    /**
+     * Add the file version to every srcset candidate URL.
+     *
+     * @since 3.0.0
+     *
+     * @param mixed $sources The srcset sources keyed by width descriptor; other filters may pass a non-array.
+     *
+     * @return mixed The sources with versioned URLs, or the input unchanged.
+     */
+    public function filter_srcset_version( $sources ) {
+        if ( ! is_array( $sources ) ) {
+            return $sources;
+        }
+
+        foreach ( $sources as $key => $source ) {
+            if ( is_array( $source ) && isset( $source['url'] ) && is_string( $source['url'] ) ) {
+                $sources[ $key ]['url'] = Ilove_Img_Compress_Resources::add_version_to_url( $source['url'] );
+            }
+        }
+
+        return $sources;
+    }
+
+    /**
+     * Add the file version to the size URLs sent to the media grid and modal.
+     *
+     * The top-level "url" stays unversioned: it is the "File URL" field.
+     *
+     * @since 3.0.0
+     *
+     * @param mixed $response The attachment data prepared for JavaScript; other filters may pass a non-array.
+     *
+     * @return mixed The attachment data with versioned size URLs, or the input unchanged.
+     */
+    public function filter_attachment_js_version( $response ) {
+        if ( ! is_array( $response ) || empty( $response['sizes'] ) || ! is_array( $response['sizes'] ) ) {
+            return $response;
+        }
+
+        foreach ( $response['sizes'] as $size => $data ) {
+            if ( is_array( $data ) && isset( $data['url'] ) && is_string( $data['url'] ) ) {
+                $response['sizes'][ $size ]['url'] = Ilove_Img_Compress_Resources::add_version_to_url( $data['url'] );
+            }
+        }
+
+        return $response;
     }
 
     /**
@@ -216,7 +300,7 @@ class Ilove_Img_Compress_Plugin {
         $images = $ilove->compress( $attachment_id );
 
         if ( ! $images['error'] ) {
-            Ilove_Img_Compress_Resources::render_compress_details( $attachment_id );
+            Ilove_Img_Compress_Resources::render_compress_done_fragment( $attachment_id );
         } else {
             $current_status = (int) get_post_meta( $attachment_id, 'iloveimg_status_compress', true );
             if ( 1 === $current_status || 3 === $current_status ) {
@@ -270,7 +354,7 @@ class Ilove_Img_Compress_Plugin {
             wp_die( '', '', array( 'response' => 202 ) );
         } elseif ( 2 === $status_compress ) {
             // Completed: return the detail fragment so JS can replace the cell in place.
-            Ilove_Img_Compress_Resources::render_compress_details( $attachment_id );
+            Ilove_Img_Compress_Resources::render_compress_done_fragment( $attachment_id );
         } else {
             // Status 0 — either never processed, failed, or just reset from a stale 1/3.
             esc_html_e( 'Try again or buy more credits', 'iloveimg' );

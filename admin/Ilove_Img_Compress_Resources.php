@@ -15,6 +15,17 @@ use WP_Query;
 class Ilove_Img_Compress_Resources {
 
     /**
+     * Query arg that carries the file version (<mtime>-<size>) on image URLs rendered in wp-admin.
+     *
+     * The plugin overwrites images in place, so the URL must change for browsers to fetch the
+     * new bytes. Prefixed so it can never replace a third-party "v" argument.
+     *
+     * @since 3.0.0
+     * @var string
+     */
+    const IMAGE_VERSION_ARG = 'iloveimg_v';
+
+    /**
      * Get an array of image size options for image type selection.
      *
      * This method retrieves an array of image size options to be used for image type selection
@@ -643,6 +654,140 @@ class Ilove_Img_Compress_Resources {
                 </div>
             <?php endif; ?>
         <?php
+    }
+
+    /**
+     * Map a URL inside the uploads folder to its absolute file path.
+     *
+     * Ignores the scheme, the query string, the fragment and percent-encoding, so versioned
+     * (?iloveimg_v=) and https-rewritten URLs still resolve.
+     *
+     * @param string $url The image URL.
+     *
+     * @return string The absolute file path, or an empty string when the URL is outside uploads or unsafe.
+     *
+     * @since 3.0.0
+     */
+    public static function get_upload_path_from_url( string $url ): string {
+        $uploads = wp_get_upload_dir();
+        if ( empty( $uploads['baseurl'] ) || empty( $uploads['basedir'] ) ) {
+            return '';
+        }
+
+        $url     = rawurldecode( (string) strtok( (string) preg_replace( '#^https?:#i', '', $url ), '?#' ) );
+        $baseurl = trailingslashit( (string) preg_replace( '#^https?:#i', '', $uploads['baseurl'] ) );
+
+        if ( 0 !== strpos( $url, $baseurl ) ) {
+            return '';
+        }
+
+        $relative = substr( $url, strlen( $baseurl ) );
+
+        // Never let a decoded URL escape the uploads folder or smuggle a NUL byte into a file call.
+        if ( '' === $relative || false !== strpos( $relative, "\0" ) || in_array( '..', explode( '/', str_replace( '\\', '/', $relative ) ), true ) ) {
+            return '';
+        }
+
+        return trailingslashit( $uploads['basedir'] ) . $relative;
+    }
+
+    /**
+     * Get the version of a file: its modification time and size, as "<mtime>-<size>".
+     *
+     * The size is included so an overwrite within the same second still changes the version.
+     * The stat cache is cleared first because the done fragment is rendered in the same request
+     * that overwrote the files.
+     *
+     * @param string $path The absolute file path.
+     *
+     * @return string The "<mtime>-<size>" version, or an empty string when the file does not exist.
+     *
+     * @since 3.0.0
+     */
+    public static function get_file_version( string $path ): string {
+        if ( '' === $path ) {
+            return '';
+        }
+
+        clearstatcache( true, $path );
+
+        if ( ! is_file( $path ) ) {
+            return '';
+        }
+
+        $stat = stat( $path );
+
+        return false === $stat ? '' : (int) $stat['mtime'] . '-' . (int) $stat['size'];
+    }
+
+    /**
+     * Add the file version to an image URL so browsers fetch it again after it changes.
+     *
+     * Idempotent: an existing version arg is replaced, and other query args are kept.
+     *
+     * @param string $url The image URL.
+     *
+     * @return string The versioned URL, or the URL unchanged when it does not map to a file in uploads.
+     *
+     * @since 3.0.0
+     */
+    public static function add_version_to_url( string $url ): string {
+        $version = self::get_file_version( self::get_upload_path_from_url( $url ) );
+        if ( '' === $version ) {
+            return $url;
+        }
+
+        return add_query_arg( self::IMAGE_VERSION_ARG, $version, $url );
+    }
+
+    /**
+     * Render a hidden element mapping each size's URL to its current versioned URL.
+     *
+     * The JS done-handler uses it to refresh the row's <img> src and srcset in place.
+     *
+     * @param int $image_id The attachment ID.
+     *
+     * @return void
+     *
+     * @since 3.0.0
+     */
+    public static function render_image_urls( int $image_id ): void {
+        $sizes    = array( 'full' );
+        $metadata = wp_get_attachment_metadata( $image_id );
+        if ( is_array( $metadata ) && ! empty( $metadata['sizes'] ) ) {
+            $sizes = array_merge( $sizes, array_keys( $metadata['sizes'] ) );
+        }
+
+        $map = array();
+        foreach ( $sizes as $size ) {
+            $image = wp_get_attachment_image_src( $image_id, $size );
+            if ( ! is_array( $image ) || empty( $image[0] ) ) {
+                continue;
+            }
+
+            $base         = (string) strtok( $image[0], '?#' );
+            $map[ $base ] = self::add_version_to_url( $image[0] );
+        }
+
+        echo '<span class="iloveimg-compress-image-urls" hidden data-iloveimg-compress-image-urls="' . esc_attr( (string) wp_json_encode( (object) $map ) ) . '"></span>';
+    }
+
+    /**
+     * Render the fragment returned when a compress job is done.
+     *
+     * Matches a done row rendered on page load (details plus restore button) and adds the
+     * image URL map for the JS done-handler.
+     *
+     * @param int $image_id The attachment ID.
+     *
+     * @return void
+     *
+     * @since 3.0.0
+     */
+    public static function render_compress_done_fragment( int $image_id ): void {
+        self::render_compress_details( $image_id );
+        self::render_button_restore( $image_id );
+        self::render_image_urls( $image_id );
     }
 
     /**

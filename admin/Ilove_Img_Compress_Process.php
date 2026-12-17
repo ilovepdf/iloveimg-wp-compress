@@ -212,8 +212,10 @@ class Ilove_Img_Compress_Process {
     /**
      * Resolve an attachment image URL to an absolute filesystem path.
      *
-     * Uses wp_upload_dir() which is correct in both sync and async (admin-ajax)
+     * Uses the uploads dir, which is correct in both sync and async (admin-ajax)
      * contexts, unlike $_SERVER['DOCUMENT_ROOT'] which may be absent in async requests.
+     * The scheme, query string (e.g. the ?iloveimg_v= version), fragment and
+     * percent-encoding are ignored.
      *
      * @param string $image_url The public URL of the attachment image.
      *
@@ -222,10 +224,6 @@ class Ilove_Img_Compress_Process {
      * @since 3.0.0
      */
     private function resolve_source_path( string $image_url ): string {
-        $uploads = wp_upload_dir();
-        if ( false === strpos( $image_url, $uploads['baseurl'] ) ) {
-            return '';
-        }
-        return str_replace( $uploads['baseurl'], $uploads['basedir'], $image_url );
+        return Ilove_Img_Compress_Resources::get_upload_path_from_url( $image_url );
     }
 }

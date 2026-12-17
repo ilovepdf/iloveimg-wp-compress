@@ -1,0 +1,7 @@
+{"kind":"finding","category":"review-gap","code":"js-refresh-scenarios-untested","severity":"HIGH","task":null,"round":1,"ref":"verify-report.md#R1-SC1"}
+{"kind":"finding","category":"review-gap","code":"ajax-restore-click-untested","severity":"HIGH","task":null,"round":1,"ref":"verify-report.md#R1-SC2"}
+{"kind":"finding","category":"review-gap","code":"manual-browser-checklist-pending","severity":"HIGH","task":null,"round":1,"ref":"verify-report.md#R1-TST1"}
+{"kind":"observation","category":"review-gap","code":"partial-scenario-coverage","severity":"MEDIUM","task":null,"round":1,"ref":"verify-report.md#R1-SC3"}
+{"kind":"observation","category":"untrusted-input","code":"no-realpath-symlink-check","severity":"MEDIUM","task":null,"round":1,"ref":"verify-report.md#R1-CR1"}
+{"kind":"observation","category":"other","code":"stat-per-size-on-render","severity":"MEDIUM","task":null,"round":1,"ref":"verify-report.md#R1-CR2"}
+{"kind":"observation","category":"review-gap","code":"probe-missing-assertions","severity":"MEDIUM","task":null,"round":1,"ref":"verify-report.md#R1-CR3"}
