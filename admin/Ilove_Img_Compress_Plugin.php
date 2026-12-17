@@ -61,6 +61,10 @@ class Ilove_Img_Compress_Plugin {
      */
     public function __construct() {
         add_action( 'admin_init', array( $this, 'admin_init' ) );
+        // Register on wp_generate_attachment_metadata in the constructor so the hook fires
+        // in every upload context (classic admin, Gutenberg/REST, WP-CLI, cron), not only
+        // when admin_init runs. Priority 11 keeps compress AFTER watermark (priority 10).
+        add_filter( 'wp_generate_attachment_metadata', array( $this, 'process_attachment' ), 11, 2 );
     }
 
     /**
@@ -94,8 +98,6 @@ class Ilove_Img_Compress_Plugin {
         add_action( 'wp_ajax_ilove_img_compress_restore', array( $this, 'ilove_img_restore' ) );
         add_action( 'wp_ajax_ilove_img_compress_get_overview', array( $this, 'ilove_img_compress_get_overview' ) );
 
-        // Process attachment metadata.
-        add_filter( 'wp_generate_attachment_metadata', array( $this, 'process_attachment' ), 11, 2 );
         add_filter( 'delete_attachment', array( $this, 'before_delete_attachment' ) );
 
         // Display media information in the attachment submit box.
@@ -103,9 +105,6 @@ class Ilove_Img_Compress_Plugin {
 
         // Display admin notices.
         add_action( 'admin_notices', array( $this, 'show_notices' ) );
-
-        // Handle a specific event when watermarked images are completed.
-        add_action( 'iloveimg_watermarked_completed', array( $this, 'iloveimg_watermarked_completed' ) );
 
         // Add Thickbox functionality.
         add_thickbox();
@@ -237,22 +236,6 @@ class Ilove_Img_Compress_Plugin {
     }
 
     /**
-     * Handle completion of watermarking and initiate asynchronous compression if auto-compression is enabled.
-     *
-     * This method is triggered when watermarking of an image is completed. It checks if automatic compression is enabled (indicated by a value of 1 in the configuration), and if so, it initiates an asynchronous compression process for the specified attachment.
-     *
-     * @param int $attachment_id The ID of the attachment for which watermarking is completed.
-     *
-     * @since 1.0.0
-     * @access public
-     */
-    public function iloveimg_watermarked_completed( $attachment_id ) {
-        if ( (int) Ilove_Img_Compress_Resources::is_auto_compress() === 1 ) {
-            $this->async_compress( $attachment_id );
-        }
-    }
-
-    /**
      * Handle the AJAX request to check if an image is compressed and return appropriate responses.
      *
      * This method is responsible for handling an AJAX request to check the compression status of an image. It checks for the presence of an 'id' parameter in the POST request, retrieves the status of compression for the specified attachment, and based on the status, it returns different responses. If the status is 1 or 3, it returns a 500 HTTP response code. If the status is 2, it renders the compression details. If the status is 0 or not set, it returns a message indicating the need to try again or purchase more files.
@@ -348,7 +331,21 @@ class Ilove_Img_Compress_Plugin {
     public function process_attachment( $metadata, $attachment_id ) {
         $file = get_post( $attachment_id );
 
+        // Guard: get_post() returns null for missing/invalid attachments.
+        // Dereferencing post_mime_type on null is a PHP 8.x warning and PHPStan fatal.
+        if ( ! $file instanceof \WP_Post ) {
+            return $metadata;
+        }
+
         if ( ! in_array( $file->post_mime_type, self::$accepted_file_format, true ) ) {
+            return $metadata;
+        }
+
+        // Idempotency guard: wp_generate_attachment_metadata can fire multiple times during the
+        // client-side create→sideload→finalize upload flow (WP 5.7+). If this attachment was
+        // already auto-dispatched within the last 120s, make this a FULL no-op — do not reset the
+        // status (which would clobber an in-flight or finished job) and do not re-dispatch.
+        if ( get_transient( 'iloveimg_compress_autodispatch_' . $attachment_id ) ) {
             return $metadata;
         }
 
@@ -357,6 +354,7 @@ class Ilove_Img_Compress_Plugin {
         $images_restore = null !== get_option( 'iloveimg_images_to_restore', null ) ? json_decode( get_option( 'iloveimg_images_to_restore' ), true ) : array();
 
         if ( (int) Ilove_Img_Compress_Resources::is_auto_compress() === 1 && Ilove_Img_Compress_Resources::is_loggued() && (int) Ilove_Img_Compress_Resources::is_activated() === 1 && ! in_array( $attachment_id, $images_restore, true ) ) {
+            set_transient( 'iloveimg_compress_autodispatch_' . $attachment_id, 1, 120 );
             wp_update_attachment_metadata( $attachment_id, $metadata );
             $this->async_compress( $attachment_id );
         }
