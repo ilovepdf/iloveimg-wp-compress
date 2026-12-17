@@ -806,7 +806,7 @@ class Ilove_Img_Compress_Plugin {
      * Reuses the existing static stat methods from Ilove_Img_Compress_Resources so
      * no logic is duplicated (YAGNI). Does not modify any data (read-only endpoint).
      *
-     * @since 3.0.1
+     * @since 3.0.0
      */
     public function ilove_img_compress_get_overview() {
         if ( ! current_user_can( 'upload_files' ) || ! isset( $_POST['imgnonce'] ) || ! wp_verify_nonce( sanitize_key( wp_unslash( $_POST['imgnonce'] ) ), 'iloveimg_compress_nonce' ) ) {
