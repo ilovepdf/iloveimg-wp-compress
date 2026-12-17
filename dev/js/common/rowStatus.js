@@ -7,6 +7,11 @@
  *
  * CONTRACT: `iloveimg__badge__percent` is the shared completion marker emitted
  * by render_compress_details() on success.  Never rename on one side only.
+ *
+ * CONTRACT: done fragments carry a hidden `.iloveimg-compress-image-urls` span whose
+ * `data-iloveimg-compress-image-urls` attribute is a JSON map of
+ * `{ "<url without ?#>": "<url>?iloveimg_v=<mtime>-<size>" }`. applyFragment() uses it
+ * to cache-bust the row's thumbnails (see refreshRowImages()).
  */
 
 /**
@@ -33,6 +38,57 @@ export function isDoneFragment( data ) {
  */
 export function applyFragment( $td, data ) {
 	$td.html( data );
+	refreshRowImages( $td );
+}
+
+/**
+ * Rewrite the row's thumbnail URLs to their cache-busted versions.
+ *
+ * Reads the hidden `.iloveimg-compress-image-urls` span inside the swapped cell.
+ * Every <img> in the row whose `src` (or any `srcset` candidate), minus
+ * query/hash, is a key of that map is rewritten to the mapped URL. Fragments
+ * without the span (failure/poll) are a no-op.
+ *
+ * @param {jQuery} $td  The status table cell that was just updated.
+ */
+function refreshRowImages( $td ) {
+	var $span = $td.find( '.iloveimg-compress-image-urls' );
+	if ( ! $span.length ) {
+		return;
+	}
+
+	var map;
+	try {
+		map = JSON.parse( $span.attr( 'data-iloveimg-compress-image-urls' ) );
+	} catch ( error ) {
+		console.error( 'iloveimg-compress: invalid image URL map', error );
+		return;
+	}
+	if ( ! map || typeof map !== 'object' ) {
+		return;
+	}
+
+	var rewrite = function ( url ) {
+		var key = url.split( /[?#]/ )[0];
+		return Object.prototype.hasOwnProperty.call( map, key ) ? map[ key ] : url;
+	};
+
+	$td.closest( 'tr' ).find( 'img' ).each( function () {
+		var img = this;
+		var src = img.getAttribute( 'src' );
+		if ( src ) {
+			img.setAttribute( 'src', rewrite( src ) );
+		}
+		var srcset = img.getAttribute( 'srcset' );
+		if ( srcset ) {
+			var candidates = srcset.split( /,\s+/ ).map( function ( candidate ) {
+				var parts = candidate.trim().split( /\s+/ );
+				parts[0] = rewrite( parts[0] );
+				return parts.join( ' ' );
+			} );
+			img.setAttribute( 'srcset', candidates.join( ', ' ) );
+		}
+	} );
 }
 
 /**

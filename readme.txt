@@ -101,6 +101,9 @@ Improved
 
 Fixed
 * Updated bundled libraries to patch reported vulnerabilities in guzzlehttp/guzzle and guzzlehttp/psr7.
+* Images now refresh right after compress or Restore in wp-admin: image URLs carry `iloveimg_v=<mtime>-<size>` so browsers fetch the new file.
+* The Restore button works on rows that were updated in the page after a compress.
+* Compress accepts versioned image URLs (for example when the iLoveIMG Watermark plugin is active).
 
 = 2.3.1 =
 Security
