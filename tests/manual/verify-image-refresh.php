@@ -213,6 +213,37 @@ function ilove_img_refresh_versions( $id, $path, $plugin ) {
 }
 
 /**
+ * Seed a real backup record: a copy of the attachment's file inside the backup folder plus the meta.
+ *
+ * @param int $id Attachment ID.
+ */
+function ilove_img_refresh_seed_backup( $id ) {
+    $source = get_attached_file( $id );
+    $rel    = 'iloveimg-refresh-probe/' . $id . '-' . wp_basename( (string) $source );
+    $target = trailingslashit( ILOVE_IMG_COMPRESS_BACKUP_FOLDER ) . $rel;
+    if ( wp_mkdir_p( dirname( $target ) ) && copy( $source, $target ) ) {
+        update_post_meta( $id, 'iloveimg_backup', $rel );
+    }
+}
+
+/**
+ * Remove the record and the file seeded by ilove_img_refresh_seed_backup() only.
+ *
+ * @param int $id Attachment ID.
+ */
+function ilove_img_refresh_unseed_backup( $id ) {
+    $rel = get_post_meta( $id, 'iloveimg_backup', true );
+    if ( is_string( $rel ) && 0 === strpos( $rel, 'iloveimg-refresh-probe/' ) ) {
+        $target = trailingslashit( ILOVE_IMG_COMPRESS_BACKUP_FOLDER ) . $rel;
+        if ( is_file( $target ) ) {
+            wp_delete_file( $target );
+        }
+        @rmdir( dirname( $target ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- only removes our own empty probe dir.
+    }
+    delete_post_meta( $id, 'iloveimg_backup' );
+}
+
+/**
  * Checks the fragment returned when a compress job is done.
  *
  * @param int                       $id     Attachment ID.
@@ -256,7 +287,7 @@ function ilove_img_refresh_fragment( $id, $plugin ) {
     }
     ilove_img_refresh_check( 'fragment URL map: keys without query, values versioned', $map_ok, true );
 
-    // Fake the backup state with pre_option_* filters; removed right after each render.
+    // Fake the backup setting with a pre_option_* filter and seed a real backup record; both removed after each render.
     $set_backup   = function ( $on ) use ( $id ) {
         add_filter(
             'pre_option_iloveimg_options_compress',
@@ -264,16 +295,15 @@ function ilove_img_refresh_fragment( $id, $plugin ) {
                 return (string) wp_json_encode( array( 'iloveimg_field_backup' => $on ? 'on' : 'off' ) );
             }
         );
-        add_filter(
-            'pre_option_iloveimg_images_to_restore',
-            function () use ( $id, $on ) {
-                return (string) wp_json_encode( $on ? array( $id ) : array() );
-            }
-        );
+        if ( $on ) {
+            ilove_img_refresh_seed_backup( $id );
+        } else {
+            ilove_img_refresh_unseed_backup( $id );
+        }
     };
-    $clear_backup = function () {
+    $clear_backup = function () use ( $id ) {
         remove_all_filters( 'pre_option_iloveimg_options_compress' );
-        remove_all_filters( 'pre_option_iloveimg_images_to_restore' );
+        ilove_img_refresh_unseed_backup( $id );
     };
 
     $set_backup( true );
@@ -349,8 +379,8 @@ try {
 } finally {
     ilove_img_refresh_unhook( $ilove_img_refresh_plugin );
     remove_all_filters( 'pre_option_iloveimg_options_compress' );
-    remove_all_filters( 'pre_option_iloveimg_images_to_restore' );
     if ( $ilove_img_refresh_id > 0 ) {
+        ilove_img_refresh_unseed_backup( $ilove_img_refresh_id );
         wp_delete_attachment( $ilove_img_refresh_id, true );
     }
 }

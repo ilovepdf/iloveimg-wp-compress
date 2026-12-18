@@ -11,3 +11,4 @@ parameters:
 					- node_modules?
 			analyse:
 					- vendor/ilovepdf/iloveimg-php
+					- tests/manual

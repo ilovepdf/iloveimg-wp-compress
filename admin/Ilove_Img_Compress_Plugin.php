@@ -65,6 +65,10 @@ class Ilove_Img_Compress_Plugin {
         // in every upload context (classic admin, Gutenberg/REST, WP-CLI, cron), not only
         // when admin_init runs. Priority 11 keeps compress AFTER watermark (priority 10).
         add_filter( 'wp_generate_attachment_metadata', array( $this, 'process_attachment' ), 11, 2 );
+        // Registered on every request (REST, WP-CLI, cron too) so deletes never orphan backup files.
+        add_action( 'delete_attachment', array( $this, 'before_delete_attachment' ) );
+        // Hide the backup meta keys from custom-field edits (admin meta box, AJAX, REST).
+        add_filter( 'is_protected_meta', array( $this, 'protect_backup_meta' ), 10, 2 );
     }
 
     /**
@@ -98,8 +102,6 @@ class Ilove_Img_Compress_Plugin {
         add_action( 'wp_ajax_ilove_img_compress_restore', array( $this, 'ilove_img_restore' ) );
         add_action( 'wp_ajax_ilove_img_compress_get_overview', array( $this, 'ilove_img_compress_get_overview' ) );
 
-        add_filter( 'delete_attachment', array( $this, 'before_delete_attachment' ) );
-
         // Display media information in the attachment submit box.
         add_action( 'attachment_submitbox_misc_actions', array( $this, 'show_media_info' ) );
 
@@ -108,6 +110,9 @@ class Ilove_Img_Compress_Plugin {
 
         // Add Thickbox functionality.
         add_thickbox();
+
+        // Convert the legacy backup registry into per-attachment records (skips AJAX requests itself).
+        Ilove_Img_Compress_Backup::maybe_migrate();
 
         if ( current_user_can( 'upload_files' ) ) {
             $this->register_image_version_filters();
@@ -435,9 +440,7 @@ class Ilove_Img_Compress_Plugin {
 
         update_post_meta( $attachment_id, 'iloveimg_status_compress', 0 ); // status no compressed
 
-        $images_restore = null !== get_option( 'iloveimg_images_to_restore', null ) ? json_decode( get_option( 'iloveimg_images_to_restore' ), true ) : array();
-
-        if ( (int) Ilove_Img_Compress_Resources::is_auto_compress() === 1 && Ilove_Img_Compress_Resources::is_loggued() && (int) Ilove_Img_Compress_Resources::is_activated() === 1 && ! in_array( $attachment_id, $images_restore, true ) ) {
+        if ( (int) Ilove_Img_Compress_Resources::is_auto_compress() === 1 && Ilove_Img_Compress_Resources::is_loggued() && (int) Ilove_Img_Compress_Resources::is_activated() === 1 && ! Ilove_Img_Compress_Backup::has_backup( (int) $attachment_id ) ) {
             set_transient( 'iloveimg_compress_autodispatch_' . $attachment_id, 1, 120 );
             wp_update_attachment_metadata( $attachment_id, $metadata );
             $this->async_compress( $attachment_id );
@@ -631,9 +634,10 @@ class Ilove_Img_Compress_Plugin {
     }
 
     /**
-     * Handle the AJAX request to restore all watermarked/compressed images.
+     * Handle the AJAX request to restore every backed-up image, one batch per request.
      *
-     * This method is responsible for processing an AJAX request to restore all watermarked/compressed images. It checks for the presence of a backup folder, restores the original images from the backup, and removes associated metadata and options related to watermarked and compressed images.
+     * The client sends the returned `cursor` back until `done` is true. The cursor moves past
+     * failed images too, so the loop always ends; failed images keep their backup for a retry.
      *
      * @since 2.1.0
      */
@@ -644,75 +648,92 @@ class Ilove_Img_Compress_Plugin {
 
         check_ajax_referer( 'iloveimg_compress_nonce', 'nonce' );
 
-        if ( is_dir( ILOVE_IMG_COMPRESS_BACKUP_FOLDER ) ) {
+        $batch_size = 10;
+        $cursor     = isset( $_POST['cursor'] ) ? absint( $_POST['cursor'] ) : 0;
 
-            $images_restore = null !== get_option( 'iloveimg_images_to_restore', null ) ? json_decode( get_option( 'iloveimg_images_to_restore' ), true ) : array();
+        // One extra ID tells whether more images remain after this batch.
+        $ids      = Ilove_Img_Compress_Backup::get_restorable_ids( $cursor, $batch_size + 1 );
+        $restored = 0;
+        $failed   = array();
 
-            foreach ( $images_restore as $key => $value ) {
-                Ilove_Img_Compress_Resources::rcopy( ILOVE_IMG_COMPRESS_BACKUP_FOLDER . basename( get_attached_file( $value ) ), get_attached_file( $value ) );
-                Ilove_Img_Compress_Resources::regenerate_attachment_data( $value );
+        foreach ( array_slice( $ids, 0, $batch_size ) as $attachment_id ) {
+            $result = Ilove_Img_Compress_Backup::restore( $attachment_id );
 
-                delete_post_meta( $value, 'iloveimg_status_watermark' );
-                delete_post_meta( $value, 'iloveimg_watermark' );
-                delete_post_meta( $value, 'iloveimg_status_compress' );
-                delete_post_meta( $value, 'iloveimg_compress' );
-
-                wp_delete_file( ILOVE_IMG_COMPRESS_BACKUP_FOLDER . basename( get_attached_file( $value ) ) );
-
-                delete_option( 'iloveimg_images_to_restore' );
+            if ( is_wp_error( $result ) ) {
+                $failed[] = array(
+                    'id'      => $attachment_id,
+                    'message' => $result->get_error_message(),
+                );
+            } else {
+                ++$restored;
             }
+
+            $cursor = $attachment_id;
         }
 
-        wp_die();
+        wp_send_json_success(
+            array(
+                'done'     => count( $ids ) <= $batch_size,
+                'cursor'   => $cursor,
+                'restored' => $restored,
+                'failed'   => $failed,
+            )
+        );
     }
 
     /**
      * Handle the AJAX request to restore an watermarked/compressed image.
      *
-     * This method is responsible for processing an AJAX request to restore an watermarked/compressed image. It checks for the presence of a backup folder, restores the original images from the backup, and removes associated metadata and options related to watermarked and compressed images.
+     * Copies the original back from the backup and verifies it before deleting the backup and
+     * the processing state. Any failure keeps the backup, so the request can be retried.
      *
      * @since 2.1.0
      */
     public function ilove_img_restore() {
 
-        if ( ! isset( $_POST['_wpnonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ) ) ) {
+        if ( ! isset( $_POST['_wpnonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ), 'iloveimg_compress_nonce' ) ) {
             wp_send_json_error( __( 'Couldn\'t complete the request. Please refresh and try again.', 'iloveimg' ), 401 );
         }
 
-        if ( ! isset( $_POST['id'] ) ) {
+        if ( ! current_user_can( 'upload_files' ) ) {
+            wp_send_json_error( __( 'You do not have permission to process files.', 'iloveimg' ), 403 );
+        }
+
+        $attachment_id = isset( $_POST['id'] ) ? absint( $_POST['id'] ) : 0;
+        if ( ! $attachment_id ) {
             wp_send_json_error( __( 'Error processing your request. Invalid Image ID', 'iloveimg' ), 400 );
         }
 
-        $attachment_id  = intval( $_POST['id'] );
-        $images_restore = null !== get_option( 'iloveimg_images_to_restore', null ) ? json_decode( get_option( 'iloveimg_images_to_restore' ), true ) : array();
-        $key_founded    = array_search( $attachment_id, $images_restore, true );
-
-        if ( ! in_array( $attachment_id, $images_restore, true ) ) {
-            wp_send_json_error( __( 'No backup found.', 'iloveimg' ), 404 );
+        if ( ! current_user_can( 'edit_post', $attachment_id ) ) {
+            wp_send_json_error( __( 'You cannot edit this attachment.', 'iloveimg' ), 403 );
         }
 
-        Ilove_Img_Compress_Resources::rcopy( ILOVE_IMG_COMPRESS_BACKUP_FOLDER . basename( get_attached_file( $attachment_id ) ), get_attached_file( $attachment_id ) );
+        $result = Ilove_Img_Compress_Backup::restore( $attachment_id );
 
-        Ilove_Img_Compress_Resources::regenerate_attachment_data( $attachment_id );
-
-        delete_post_meta( $attachment_id, 'iloveimg_status_watermark' );
-        delete_post_meta( $attachment_id, 'iloveimg_watermark' );
-        delete_post_meta( $attachment_id, 'iloveimg_status_compress' );
-        delete_post_meta( $attachment_id, 'iloveimg_compress' );
-
-        if ( false !== $key_founded ) {
-            unset( $images_restore[ $key_founded ] );
-            wp_delete_file( ILOVE_IMG_COMPRESS_BACKUP_FOLDER . basename( get_attached_file( $attachment_id ) ) );
-            Ilove_Img_Compress_Resources::update_option( 'iloveimg_images_to_restore', wp_json_encode( $images_restore ) );
+        if ( is_wp_error( $result ) ) {
+            wp_send_json_error( $result->get_error_message(), self::get_error_status( $result ) );
         }
 
         wp_send_json_success( __( 'File restored successfully.', 'iloveimg' ), 200 );
     }
 
     /**
-     * Handle the AJAX request to clear the backup of watermarked/compressed images.
+     * HTTP status carried by a backup WP_Error, 500 when it has none.
      *
-     * This method is responsible for processing an AJAX request to clear the backup of watermarked/compressed images. It checks for the presence of a backup folder and, if found, deletes the entire backup folder and related options.
+     * @param \WP_Error $error Error returned by Ilove_Img_Compress_Backup.
+     * @return int
+     */
+    private static function get_error_status( \WP_Error $error ): int {
+        $data = $error->get_error_data();
+
+        return is_array( $data ) && isset( $data['status'] ) ? (int) $data['status'] : 500;
+    }
+
+    /**
+     * Handle the AJAX request to clear the backup of both iLoveIMG plugins.
+     *
+     * Deletes every backup file and record. Replies with a JSON error when the backup folder
+     * could not be removed completely.
      *
      * @since 2.1.0
      */
@@ -723,35 +744,47 @@ class Ilove_Img_Compress_Plugin {
 
         check_ajax_referer( 'iloveimg_compress_nonce', 'nonce' );
 
-        if ( is_dir( ILOVE_IMG_COMPRESS_BACKUP_FOLDER ) ) {
-            Ilove_Img_Compress_Resources::rrmdir( ILOVE_IMG_COMPRESS_BACKUP_FOLDER );
-            delete_option( 'iloveimg_images_to_restore' );
+        $result = Ilove_Img_Compress_Backup::clear_all();
+
+        if ( is_wp_error( $result ) ) {
+            wp_send_json_error( $result->get_error_message(), self::get_error_status( $result ) );
         }
 
-        wp_die();
+        wp_send_json_success( __( 'The backup was deleted.', 'iloveimg' ) );
     }
 
     /**
      * Delete a file from the backup.
      *
-     * It is activated before deleting an attached file. This allows us to delete the file from the backup.
+     * Runs on `delete_attachment`, before core removes the attachment's postmeta, so the backup
+     * path can still be resolved. Core deletes the backup record meta afterwards.
      *
      * @since 2.2.6
      * @param int $post_id Attachment ID.
      */
     public function before_delete_attachment( $post_id ) {
-        $images_restore = null !== get_option( 'iloveimg_images_to_restore', null ) ? json_decode( get_option( 'iloveimg_images_to_restore' ), true ) : array();
-        $key_founded    = array_search( $post_id, $images_restore, true );
+        Ilove_Img_Compress_Backup::delete_for_attachment( (int) $post_id );
+    }
 
-        if ( ! in_array( $post_id, $images_restore, true ) ) {
-            return;
+    /**
+     * Mark the backup meta keys as protected so users cannot edit them as custom fields.
+     *
+     * Without this, anyone who can edit an attachment could point its backup record at another
+     * attachment's backup, or set the processed marker to suppress backup creation.
+     *
+     * @since 3.0.0
+     *
+     * @param bool   $is_protected Whether the key is protected.
+     * @param string $meta_key     The meta key.
+     *
+     * @return bool True for the backup record and processed marker keys, the input otherwise.
+     */
+    public function protect_backup_meta( $is_protected, $meta_key ) {
+        if ( Ilove_Img_Compress_Backup::RECORD_META === $meta_key || Ilove_Img_Compress_Backup::PROCESSED_META === $meta_key ) {
+            return true;
         }
 
-        if ( false !== $key_founded ) {
-            unset( $images_restore[ $key_founded ] );
-            wp_delete_file( ILOVE_IMG_COMPRESS_BACKUP_FOLDER . basename( get_attached_file( $post_id ) ) );
-            Ilove_Img_Compress_Resources::update_option( 'iloveimg_images_to_restore', wp_json_encode( $images_restore ) );
-        }
+        return $is_protected;
     }
 
     /**

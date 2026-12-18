@@ -87,22 +87,24 @@ class Ilove_Img_Compress_Process {
 
                 array_unshift( $_sizes, 'full' );
 
-                $options_compress  = json_decode( get_option( 'iloveimg_options_compress' ), true );
-                $options_watermark = json_decode( get_option( 'iloveimg_options_watermark' ), true );
-                $images_restore    = get_option( 'iloveimg_images_to_restore' ) ? json_decode( get_option( 'iloveimg_images_to_restore' ), true ) : array();
+                $options_compress = json_decode( get_option( 'iloveimg_options_compress' ), true );
 
-                if ( ( isset( $options_compress['iloveimg_field_backup'] ) || isset( $options_watermark['iloveimg_field_backup'] ) ) && ! in_array( $images_id, $images_restore, true ) ) {
+                // The original must be backed up before any byte of the attached file changes.
+                // On failure the image is left untouched and the job ends as failed (status 0).
+                $backup = Ilove_Img_Compress_Backup::ensure_backup( (int) $images_id );
 
-                    $attached_file = get_attached_file( $images_id );
+                if ( is_wp_error( $backup ) ) {
+                    update_post_meta( $images_id, 'iloveimg_status_compress', 0 );
+                    delete_post_meta( $images_id, 'iloveimg_compress_started' );
 
-                    Ilove_Img_Compress_Resources::rcopy( $attached_file, ILOVE_IMG_COMPRESS_BACKUP_FOLDER );
-
-					$images_restore[] = $images_id;
-
-                    $images_restore = array_unique( $images_restore );
-
-                    Ilove_Img_Compress_Resources::update_option( 'iloveimg_images_to_restore', wp_json_encode( $images_restore, JSON_FORCE_OBJECT ) );
+                    return array(
+                        'error'     => true,
+                        'error_msg' => $backup->get_error_message(),
+                    );
                 }
+
+                // Written whatever the backup toggle says, so a later backup never stores a processed file as the original.
+                Ilove_Img_Compress_Backup::mark_processed( (int) $images_id );
 
                 foreach ( $_sizes as $_size ) {
                     // C3: Guard wp_get_attachment_image_src() — returns false for missing/invalid sizes.

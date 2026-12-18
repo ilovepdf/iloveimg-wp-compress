@@ -154,9 +154,9 @@ use Ilove_Img_Compress\Ilove_Img_Compress_Resources;
                             );
                             ?>
                         </p>
-                        <button type="button" class="button button-style-iloveimg" id="iloveimg_restore_all" <?php echo ( isset( $options_value['iloveimg_field_backup'] ) && Ilove_Img_Compress_Resources::get_size_backup() ) ? '' : 'disabled'; ?>><?php echo esc_html_x( 'Restore All', 'button', 'iloveimg' ); ?></button>
+                        <button type="button" class="button button-style-iloveimg" id="iloveimg_restore_all" <?php echo Ilove_Img_Compress_Resources::get_size_backup() > 0 ? '' : 'disabled'; ?>><?php echo esc_html_x( 'Restore All', 'button', 'iloveimg' ); ?></button>
                     
-                        <button type="button" class="button button-remove button-style-iloveimg" id="iloveimg_clear_backup" <?php echo ( isset( $options_value['iloveimg_field_backup'] ) && Ilove_Img_Compress_Resources::get_size_backup() ) ? '' : 'disabled'; ?>><?php echo esc_html_x( 'Clear backup', 'button', 'iloveimg' ); ?></button>
+                        <button type="button" class="button button-remove button-style-iloveimg" id="iloveimg_clear_backup" <?php echo Ilove_Img_Compress_Resources::get_size_backup() > 0 ? '' : 'disabled'; ?>><?php echo esc_html_x( 'Clear backup', 'button', 'iloveimg' ); ?></button>
 
                         <span>
                             <?php

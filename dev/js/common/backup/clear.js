@@ -41,8 +41,15 @@ export const initClearBackup = () => {
 					element.removeAttr('disabled');
 					location.reload();
 				},
-				error: function () {
+				error: function (jqXHR) {
 					element.removeAttr('disabled');
+					const data = jqXHR.responseJSON && jqXHR.responseJSON.data;
+					const message =
+						typeof data === 'string' && data !== ''
+							? data
+							: _x('The backup could not be deleted. Please try again.', 'error message', 'iloveimg');
+					element.parent().find('.iloveimg-clear-error').remove();
+					element.parent().append(jQuery('<p class="iloveimg-clear-error"></p>').text(message));
 				},
 			});
 		});
