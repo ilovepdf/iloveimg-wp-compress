@@ -2,6 +2,7 @@
 namespace Ilove_Img_Compress;
 
 use Iloveimg\CompressImageTask;
+use Iloveimg\Iloveimg;
 use Iloveimg\ResizeImageTask;
 
 /**
@@ -48,6 +49,7 @@ class Ilove_Img_Compress_Process {
      */
     public function compress( $images_id ) {
         global $wpdb;
+        Iloveimg::setClientVersion( ILOVE_IMG_COMPRESS_API_CLIENT_VERSION );
 
         $images         = array();
         $file_mime_type = get_post_mime_type( $images_id );

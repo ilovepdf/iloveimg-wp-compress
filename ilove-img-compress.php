@@ -77,11 +77,11 @@ use Ilove_Img_Compress\Ilove_Img_Compress_I18n;
 // Ilove_Img_Compress_Plugin::VERSION is the single source of truth.
 define( 'ILOVE_IMG_COMPRESS_API_CLIENT_VERSION', 'iloveimg-wp-compress.' . Ilove_Img_Compress_Plugin::VERSION );
 
-// NOTE: we deliberately do NOT call Iloveimg::setClientVersion() here. The SDK processing pipeline
-// (start/upload/process/download) must keep the SDK-native "v" (Iloveimg::VERSION, e.g. php.1.2.0):
-// branding "v" on a task is accepted by start/upload/process (200) but then rejected at download
-// ("We can't serve the download"). The static Iloveimg class is shared with iloveimg-wp-watermark,
-// so neither plugin may brand it.
+// Iloveimg::setClientVersion() is called at the top of Ilove_Img_Compress_Process::compress()
+// (pipeline entry) so the branded "v" is set immediately before each task is instantiated.
+// Setting it per-pipeline-entry (rather than once at bootstrap) is intentional: the static
+// Iloveimg class is shared with iloveimg-wp-watermark when both plugins are active in the same
+// WordPress process, so each plugin must stamp its own branding immediately before its pipeline.
 
 add_action( 'plugins_loaded', 'ilove_img_compress_custom_admin_settings' );
 
