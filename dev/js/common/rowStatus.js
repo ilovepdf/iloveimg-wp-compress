@@ -8,6 +8,10 @@
  * CONTRACT: `iloveimg__badge__percent` is the shared completion marker emitted
  * by render_compress_details() on success.  Never rename on one side only.
  *
+ * CONTRACT: `iloveimg-skipped` is the hidden marker span the server appends after the done
+ * fragment when a trigger found the image already compressed (nothing re-compressed). It is a
+ * cross-repo contract shared with iloveimg-wp-watermark. Never rename on one side only.
+ *
  * CONTRACT: done fragments carry a hidden `.iloveimg-compress-image-urls` span whose
  * `data-iloveimg-compress-image-urls` attribute is a JSON map of
  * `{ "<url without ?#>": "<url>?iloveimg_v=<mtime>-<size>" }`. applyFragment() uses it
@@ -24,6 +28,17 @@
 export function isDoneFragment( data ) {
 	// Guard typeof before indexOf to avoid TypeError on non-string values.
 	return typeof data === 'string' && data.indexOf( 'iloveimg__badge__percent' ) !== -1;
+}
+
+/**
+ * Detect whether a trigger response is the already-compressed "skipped" fragment
+ * (done fragment followed by the `iloveimg-skipped` marker).
+ *
+ * @param {string} data  Raw HTML string returned by the AJAX endpoint.
+ * @returns {boolean}
+ */
+export function isSkippedFragment( data ) {
+	return typeof data === 'string' && data.indexOf( 'iloveimg-skipped' ) !== -1;
 }
 
 /**

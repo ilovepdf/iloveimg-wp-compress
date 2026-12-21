@@ -1,6 +1,6 @@
 import { __, sprintf } from '@wordpress/i18n';
 import { showAdminNotice } from '../components';
-import { isDoneFragment, applyFragment, markRowFailed } from '../common/rowStatus';
+import { isDoneFragment, isSkippedFragment, applyFragment, markRowFailed } from '../common/rowStatus';
 import { runQueue } from '../bulk/queue';
 
 // Module-level state
@@ -124,7 +124,13 @@ export function compressImage( event ) {
 					attachCompressingPoller( $newCompressing[ 0 ], newKey, _sharedTimesIntervals );
 				} else if ( ! $newCompressing.length ) {
 					// Single-file: show notice; refresh overview on success.
-					if ( isDoneFragment( data ) ) {
+					if ( isSkippedFragment( data ) ) {
+						if ( ! notifiedIds.has( id ) ) {
+							notifiedIds.add( id );
+							showAdminNotice( __( 'This image is already compressed.', 'iloveimg' ), 'info' );
+						}
+						refreshOverviewPanel();
+					} else if ( isDoneFragment( data ) ) {
 						if ( ! notifiedIds.has( id ) ) {
 							notifiedIds.add( id );
 							showAdminNotice( __( 'Image compressed successfully.', 'iloveimg' ), 'success' );

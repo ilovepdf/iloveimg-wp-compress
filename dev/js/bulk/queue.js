@@ -15,7 +15,7 @@
  * the convention already used in compress/index.js.
  */
 
-import { isDoneFragment } from '../common/rowStatus';
+import { isDoneFragment, isSkippedFragment } from '../common/rowStatus';
 
 /**
  * Milliseconds between consecutive poll attempts.
@@ -73,7 +73,9 @@ function isQueuedFragment( html ) {
  * @param {Function} options.onFileDone   Called with (id, ok, html) when a file finally
  *                                        settles (after all retries).
  * @param {Function} options.onProgress   Called with ({done, total}) after every settle.
- * @returns {Promise<{ succeeded: number, failed: number }>}
+ * @returns {Promise<{ succeeded: number, skipped: number, failed: number }>}
+ *          `skipped` counts files the server found already compressed (they are also
+ *          reported to onFileDone with ok=true, but are not counted in `succeeded`).
  */
 export async function runQueue( { ids, action, pollAction, nonce, onFileStart, onFileDone, onProgress } ) {
 	// Read pool size from localized config; fall back to a safe constant.
@@ -85,11 +87,12 @@ export async function runQueue( { ids, action, pollAction, nonce, onFileStart, o
 	var inFlight = 0;
 	var done     = 0;
 	var succeeded = 0;
+	var skipped   = 0;
 	var failed    = 0;
 
 	return new Promise( function ( resolve ) {
 		if ( total === 0 ) {
-			resolve( { succeeded: 0, failed: 0 } );
+			resolve( { succeeded: 0, skipped: 0, failed: 0 } );
 			return;
 		}
 
@@ -110,10 +113,12 @@ export async function runQueue( { ids, action, pollAction, nonce, onFileStart, o
 		 * @param {boolean}       ok
 		 * @param {string}        html
 		 */
-		function settle( id, ok, html ) {
+		function settle( id, ok, html, wasSkipped ) {
 			inFlight--;
 			done++;
-			if ( ok ) {
+			if ( ok && wasSkipped ) {
+				skipped++;
+			} else if ( ok ) {
 				succeeded++;
 			} else {
 				failed++;
@@ -122,7 +127,7 @@ export async function runQueue( { ids, action, pollAction, nonce, onFileStart, o
 			onProgress( { done: done, total: total } );
 
 			if ( done >= total ) {
-				resolve( { succeeded: succeeded, failed: failed } );
+				resolve( { succeeded: succeeded, skipped: skipped, failed: failed } );
 			} else {
 				fillSlots();
 			}
@@ -154,7 +159,7 @@ export async function runQueue( { ids, action, pollAction, nonce, onFileStart, o
 					}
 					return;
 				}
-				settle( id, result.ok, result.html );
+				settle( id, result.ok, result.html, result.skipped );
 			} ).catch( function () {
 				settle( id, false, '' );
 			} );
@@ -165,11 +170,12 @@ export async function runQueue( { ids, action, pollAction, nonce, onFileStart, o
 		 *
 		 * Returns one of:
 		 *   { ok: true,  html }  — terminal success
+		 *   { ok: true, skipped: true, html } — server found the image already compressed
 		 *   { ok: false, html }  — terminal failure
 		 *   { requeue: true, html } — status-3 detected; caller decides retry vs fail
 		 *
 		 * @param {string|number} id
-		 * @returns {Promise<{ok?: boolean, requeue?: boolean, html: string}>}
+		 * @returns {Promise<{ok?: boolean, skipped?: boolean, requeue?: boolean, html: string}>}
 		 */
 		async function doProcess( id ) {
 			var lastHtml = '';
@@ -199,6 +205,10 @@ export async function runQueue( { ids, action, pollAction, nonce, onFileStart, o
 			// terminal states immediately (no poll needed).
 			if ( triggerResolved && triggerBody ) {
 				if ( ! isQueuedFragment( triggerBody ) ) {
+					if ( isSkippedFragment( triggerBody ) ) {
+						// Already compressed: checked before done (skip fragment also contains the done markup).
+						return { ok: true, skipped: true, html: lastHtml };
+					}
 					if ( isDoneFragment( triggerBody ) ) {
 						// Server completed synchronously and returned the success fragment.
 						return { ok: true, html: lastHtml };

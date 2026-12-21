@@ -42,6 +42,9 @@ class Ilove_Img_Compress_Process {
      *
      * @param int $images_id The ID of the image to compress.
      * @return array|false An array of compressed image data or false if compression fails.
+     *                     An image that already has compression results returns `error => false, skipped => true`
+     *                     with the stored `images` meta; one being compressed right now returns `error => true`.
+     *                     Neither case writes anything.
      *
      * @since 1.0.0
      * @access public
@@ -62,6 +65,27 @@ class Ilove_Img_Compress_Process {
                         __( 'File %d is not a valid image.', 'iloveimg' ),
                         $images_id
                     ),
+                );
+            }
+
+            // Already compressed: report the stored result without touching the image, the status or the API.
+            $stored = get_post_meta( $images_id, 'iloveimg_compress', true );
+            if ( is_array( $stored ) ) {
+                foreach ( $stored as $size_data ) {
+                    if ( is_array( $size_data ) && isset( $size_data['compressed'] ) && (int) $size_data['compressed'] > 0 ) {
+                        return array(
+                            'error'   => false,
+                            'skipped' => true,
+                            'images'  => $stored,
+                        );
+                    }
+                }
+            }
+
+            if ( $this->is_running( (int) $images_id ) ) {
+                return array(
+                    'error'     => true,
+                    'error_msg' => __( 'This image is already being compressed.', 'iloveimg' ),
                 );
             }
 
@@ -227,5 +251,24 @@ class Ilove_Img_Compress_Process {
      */
     private function resolve_source_path( string $image_url ): string {
         return Ilove_Img_Compress_Resources::get_upload_path_from_url( $image_url );
+    }
+
+    /**
+     * Whether this plugin is compressing the image right now.
+     *
+     * Only status 1 with a start time inside the process timeout counts; a queued (3) or stale job does not.
+     *
+     * @param int $id Attachment ID.
+     *
+     * @return bool True when a fresh compress job is in flight.
+     *
+     * @since 3.0.0
+     */
+    private function is_running( int $id ): bool {
+        $started = (int) get_post_meta( $id, 'iloveimg_compress_started', true );
+
+        return 1 === (int) get_post_meta( $id, 'iloveimg_status_compress', true )
+            && $started > 0
+            && ( time() - $started ) < ILOVE_IMG_COMPRESS_PROCESS_TIMEOUT;
     }
 }

@@ -304,7 +304,11 @@ class Ilove_Img_Compress_Plugin {
         $ilove  = new Ilove_Img_Compress_Process();
         $images = $ilove->compress( $attachment_id );
 
-        if ( ! $images['error'] ) {
+        if ( ! empty( $images['skipped'] ) ) {
+            // Already compressed: show the stored result. The hidden marker lets the bulk loop count it as skipped.
+            Ilove_Img_Compress_Resources::render_compress_done_fragment( $attachment_id );
+            echo '<span class="iloveimg-skipped" hidden></span>';
+        } elseif ( ! $images['error'] ) {
             Ilove_Img_Compress_Resources::render_compress_done_fragment( $attachment_id );
         } else {
             $current_status = (int) get_post_meta( $attachment_id, 'iloveimg_status_compress', true );

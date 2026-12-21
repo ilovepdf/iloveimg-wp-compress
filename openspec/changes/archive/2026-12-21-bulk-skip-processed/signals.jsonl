@@ -1,0 +1,3 @@
+{"kind":"finding","category":"review-gap","code":"client-scenarios-untested","severity":"HIGH","task":null,"round":1,"ref":"verify-report.md#R1-SC1"}
+{"kind":"finding","category":"test-gate","code":"test-build-lint","severity":null,"task":null,"round":null,"ref":"verify-report.md#test-build-lint"}
+{"kind":"observation","category":"review-gap","code":"skip-shows-success-notice","severity":"MEDIUM","task":null,"round":1,"ref":"verify-report.md#R1-CR1"}

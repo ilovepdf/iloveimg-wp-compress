@@ -45,16 +45,34 @@ function attachBulkInterceptor( form, options ) {
 			return;
 		}
 
-		// Collect the checked attachment IDs.
-		var ids = [].slice.call( form.querySelectorAll( 'input[name="' + checkboxName + '[]"]:checked' ) )
-			.map( function ( cb ) { return cb.value; } );
+		// Collect the checked attachment IDs, skipping rows that are already compressed
+		// (done badge) or in flight (disabled compress button). Both markers are emitted
+		// only by this plugin's status cell, so non-image rows are still sent.
+		var checked = [].slice.call( form.querySelectorAll( 'input[name="' + checkboxName + '[]"]:checked' ) );
+		var ids = [];
+		var preSkipped = 0;
+
+		checked.forEach( function ( cb ) {
+			var row = cb.closest( 'tr' );
+			if ( row && ( row.querySelector( '.iloveimg__badge__percent' ) || row.querySelector( 'button.iloveimg-compress[disabled]' ) ) ) {
+				preSkipped++;
+				return;
+			}
+			ids.push( cb.value );
+		} );
 
 		// No items selected — do NOT preventDefault(); let WP's native validation show its notice.
-		if ( ids.length === 0 ) {
+		if ( checked.length === 0 ) {
 			return;
 		}
 
 		event.preventDefault();
+
+		// Everything checked was filtered out: tell the user instead of navigating to the JS-required fallback.
+		if ( ids.length === 0 ) {
+			showAdminNotice( __( 'The selected images are already compressed or being compressed.', 'iloveimg' ), 'info' );
+			return;
+		}
 
 		var nonce = window.iloveimgCompress ? iloveimgCompress.nonce : '';
 
@@ -142,14 +160,25 @@ function attachBulkInterceptor( form, options ) {
 
 			// Summary notice — exactly one per queue run.
 			var msg, type;
-			if ( result.failed === 0 ) {
-				type = 'success';
-				/* translators: %d: number of images successfully compressed */
-				msg = sprintf( __( '%d image(s) compressed successfully.', 'iloveimg' ), result.succeeded );
+			var skippedTotal = preSkipped + result.skipped;
+			if ( skippedTotal === 0 ) {
+				if ( result.failed === 0 ) {
+					type = 'success';
+					/* translators: %d: number of images successfully compressed */
+					msg = sprintf( __( '%d image(s) compressed successfully.', 'iloveimg' ), result.succeeded );
+				} else {
+					type = 'warning';
+					/* translators: 1: number of images successfully compressed, 2: number that failed */
+					msg = sprintf( __( '%1$d compressed, %2$d failed.', 'iloveimg' ), result.succeeded, result.failed );
+				}
+			} else if ( result.failed === 0 ) {
+				type = result.succeeded === 0 ? 'info' : 'success';
+				/* translators: 1: number of images compressed, 2: number skipped because already compressed */
+				msg = sprintf( __( '%1$d compressed, %2$d skipped (already compressed).', 'iloveimg' ), result.succeeded, skippedTotal );
 			} else {
 				type = 'warning';
-				/* translators: 1: number of images successfully compressed, 2: number that failed */
-				msg = sprintf( __( '%1$d compressed, %2$d failed.', 'iloveimg' ), result.succeeded, result.failed );
+				/* translators: 1: number of images compressed, 2: number skipped, 3: number that failed */
+				msg = sprintf( __( '%1$d compressed, %2$d skipped, %3$d failed.', 'iloveimg' ), result.succeeded, skippedTotal, result.failed );
 			}
 
 			showAdminNotice( msg, type );
