@@ -709,6 +709,24 @@ class Ilove_Img_Compress_Backup {
             return false;
         }
 
+        return self::path_is_within( $real, $root, $allow_root );
+    }
+
+    /**
+     * Whether an already resolved path lies inside a resolved root, whatever the OS separators.
+     *
+     * Both paths go through wp_normalize_path() first: realpath() returns backslashes (and may
+     * change the drive letter case) on Windows, while trailingslashit() appends a forward slash.
+     *
+     * @param string $real       Resolved path (realpath()).
+     * @param string $root       Resolved root folder (realpath()).
+     * @param bool   $allow_root Whether the root itself counts as inside.
+     * @return bool
+     */
+    private static function path_is_within( string $real, string $root, bool $allow_root ): bool {
+        $real = wp_normalize_path( $real );
+        $root = wp_normalize_path( $root );
+
         if ( $allow_root && $real === $root ) {
             return true;
         }

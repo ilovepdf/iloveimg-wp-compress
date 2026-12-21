@@ -83,6 +83,10 @@
  *       defined once per process, hence a separate sub-command) -> maybe_migrate() is a no-op and
  *       the legacy registry still works as a fallback. Reports SKIP when the sibling plugin
  *       already defines its schema constant.
+ *   windows-paths
+ *       No arguments, touches no site state. Feeds Windows-style (backslashes, drive letter case,
+ *       mixed separators, UNC) and Linux path strings to the private path-containment helper of
+ *       the backup class, so the check is proven OS independent from any machine.
  *
  * Runs as the current user (global "wp --user=<id>") or, when that user cannot manage options, as
  * the first administrator. When the backup toggle is off in both plugins it is forced on for this
@@ -1368,6 +1372,39 @@ function ilove_img_compress_probe_cmd_migrate_gate() {
     }
 }
 
+/**
+ * Path containment is independent of the OS: Windows-style strings are judged like POSIX ones.
+ *
+ * @return void
+ */
+function ilove_img_compress_probe_cmd_windows_paths() {
+    $within = new ReflectionMethod( Ilove_Img_Compress_Backup::class, 'path_is_within' );
+    $within->setAccessible( true );
+
+    $root = 'C:\\wp\\uploads\\iloveimg-backup';
+    $unc  = '\\\\srv\\share\\uploads\\iloveimg-backup';
+
+    // Label => array( path, root, allow_root, expected ).
+    $cases = array(
+        'Windows subfolder is inside'                  => array( 'C:\\wp\\uploads\\iloveimg-backup\\2026\\12', $root, false, true ),
+        'Windows root with allow_root is inside'       => array( $root, $root, true, true ),
+        'Windows root without allow_root is outside'   => array( $root, $root, false, false ),
+        'Windows file is inside'                       => array( 'C:\\wp\\uploads\\iloveimg-backup\\2026\\12\\a.jpg', $root, false, true ),
+        'Windows sibling prefix is outside'            => array( 'C:\\wp\\uploads\\iloveimg-backup-evil\\a.jpg', $root, false, false ),
+        'Windows unrelated folder is outside'          => array( 'C:\\wp\\uploads\\2026\\12\\a.jpg', $root, false, false ),
+        'Windows drive letter case mismatch is inside' => array( 'c:\\wp\\uploads\\iloveimg-backup\\2026', $root, false, true ),
+        'Windows mixed separators are inside'          => array( 'C:/wp/uploads/iloveimg-backup\\2026/12', $root, false, true ),
+        'UNC subfolder is inside'                      => array( '\\\\srv\\share\\uploads\\iloveimg-backup\\2026', $unc, false, true ),
+        'Linux subfolder is inside (control)'          => array( '/var/www/uploads/iloveimg-backup/2026/12', '/var/www/uploads/iloveimg-backup', false, true ),
+        'Linux sibling prefix is outside (control)'    => array( '/var/www/uploads/iloveimg-backup2/x', '/var/www/uploads/iloveimg-backup', false, false ),
+    );
+
+    foreach ( $cases as $label => $case ) {
+        list( $path, $folder, $allow_root, $expected ) = $case;
+        ilove_img_compress_probe_check( $label, $within->invoke( null, $path, $folder, $allow_root ) === $expected );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Arguments and bootstrap
 // ---------------------------------------------------------------------------
@@ -1391,6 +1428,7 @@ $ilove_img_compress_commands = array(
     'restore-all'   => array( 'ilove_img_compress_probe_cmd_restore_all', 0, 1, false ),
     'migrate'       => array( 'ilove_img_compress_probe_cmd_migrate', 0, 0, false ),
     'migrate-gate'  => array( 'ilove_img_compress_probe_cmd_migrate_gate', 0, 0, false ),
+    'windows-paths' => array( 'ilove_img_compress_probe_cmd_windows_paths', 0, 0, false ),
 );
 
 if ( ! isset( $ilove_img_compress_commands[ $ilove_img_compress_sub ] ) ) {
