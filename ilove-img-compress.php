@@ -61,6 +61,7 @@ if ( ! defined( 'ILOVE_IMG_COMPRESS_PROCESS_TIMEOUT' ) ) {
     define( 'ILOVE_IMG_COMPRESS_PROCESS_TIMEOUT', 300 );
 }
 define( 'ILOVE_IMG_COMPRESS_DB_VERSION', '1.1' );
+define( 'ILOVE_IMG_COMPRESS_BACKUP_SCHEMA', 2 );
 define( 'ILOVE_IMG_COMPRESS_UPLOAD_FOLDER', $ilove_img_compress_upload_path['basedir'] );
 define( 'ILOVE_IMG_COMPRESS_BACKUP_FOLDER', $ilove_img_compress_upload_path['basedir'] . '/iloveimg-backup/' );
 define( 'ILOVE_IMG_COMPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

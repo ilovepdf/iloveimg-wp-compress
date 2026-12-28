@@ -94,6 +94,20 @@ Moreover, all processed files are automatically deleted from our servers after b
 
 == Changelog ==
 
+= Unreleased =
+Fixed
+* Backups are no longer lost or overwritten when images are processed concurrently (for example Compress and Watermark together): each attachment has its own backup record, and backups of same-named files in different upload folders no longer collide.
+* Restore verifies the restored file, keeps the backup if anything fails and reports errors. Restore all works in resumable batches of 10 and lists images that could not be restored. Clear backup reports failures.
+* Restore, Restore all and Clear backup are available whenever backups exist, regardless of the backup setting.
+
+Security
+* Single-image Restore now requires the upload_files capability, edit permission on the attachment and an action-specific nonce. Admin pages opened before the update need a refresh.
+* The iloveimg_backup and iloveimg_processed attachment meta keys are now protected, so they can no longer be edited as custom fields.
+
+Upgrade note
+* Update iLoveIMG Compress and iLoveIMG Watermark together. While Watermark is still on an older version, its Restore cannot restore images backed up after this update (use Restore from Compress instead). Existing backups are migrated automatically on the next admin page load, and a rollback copy is kept in the iloveimg_images_to_restore_legacy option.
+* To roll back, reinstall the previous versions and run: wp option update iloveimg_images_to_restore "$(wp option get iloveimg_images_to_restore_legacy)"
+
 = 3.0.0 =
 Improved
 * Raised the minimum PHP requirement to 8.3. The plugin is now developed and analysed against PHP 8.4.
