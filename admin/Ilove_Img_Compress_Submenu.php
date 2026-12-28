@@ -123,7 +123,7 @@ class Ilove_Img_Compress_Submenu {
 		}
 
 		// Only handle our own action; leave everything else to WP.
-		if ( 'iloveimg_compress' !== $action ) {
+		if ( 'iloveimg_compress' !== $action && 'delete' !== $action ) {
 			return;
 		}
 
@@ -131,6 +131,10 @@ class Ilove_Img_Compress_Submenu {
 		$page = isset( $_REQUEST['page'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Nonce verified above
 		if ( 'iloveimg-media-page' !== $page ) {
 			return;
+		}
+
+		if ( 'delete' === $action ) {
+			$this->handle_bulk_delete_action();
 		}
 
 		// JS-disabled fallback: redirect with the nojs query var so show_notices()
@@ -142,6 +146,38 @@ class Ilove_Img_Compress_Submenu {
 				admin_url( 'upload.php?page=iloveimg-media-page' )
 			)
 		);
+		exit();
+	}
+
+	/**
+	 * Delete the selected attachments and redirect back to the Overview with the real result.
+	 *
+	 * Uses wp_delete_attachment() without the force flag so the site's MEDIA_TRASH
+	 * setting is respected, like the native Media Library. Must only be called after
+	 * the nonce, capability and page checks in handle_bulk_compress_action().
+	 *
+	 * @since 2.3.1
+	 */
+	private function handle_bulk_delete_action() {
+		$ids = isset( $_REQUEST['image'] ) ? array_unique( array_filter( array_map( 'absint', (array) wp_unslash( $_REQUEST['image'] ) ) ) ) : array(); // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Nonce verified by the caller; values sanitized with absint.
+
+		$deleted = 0;
+		$failed  = 0;
+
+		foreach ( $ids as $id ) {
+			if ( 'attachment' === get_post_type( $id ) && current_user_can( 'delete_post', $id ) && wp_delete_attachment( $id ) ) {
+				++$deleted;
+			} else {
+				++$failed;
+			}
+		}
+
+		$args = array( 'deleted' => $deleted );
+		if ( $failed > 0 ) {
+			$args['delete_failed'] = $failed;
+		}
+
+		wp_safe_redirect( add_query_arg( $args, admin_url( 'upload.php?page=iloveimg-media-page' ) ) );
 		exit();
 	}
 }

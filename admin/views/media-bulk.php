@@ -44,6 +44,19 @@ $ilove_img_test_list_table->prepare_items();
             </div>
 			<?php
         endif;
+
+        if ( isset( $_GET['delete_failed'] ) && intval( $_GET['delete_failed'] ) > 0 ) :
+			?>
+            <div class="notice notice-error is-dismissible">
+                <p>
+                    <?php
+                    /* translators: %s: number of images that could not be deleted */
+                    echo esc_html( sprintf( _n( '%s image could not be deleted.', '%s images could not be deleted.', intval( $_GET['delete_failed'] ), 'iloveimg' ), intval( $_GET['delete_failed'] ) ) );
+                    ?>
+                </p>
+            </div>
+			<?php
+        endif;
         // phpcs:enable WordPress.Security.NonceVerification.Recommended
         // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
         ?>
