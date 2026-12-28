@@ -17,7 +17,7 @@ $ilove_img_test_list_table->prepare_items();
     <img src="<?php echo esc_url( ILOVE_IMG_COMPRESS_PLUGIN_URL . 'assets/images/logo.svg' ); ?>" class="logo" />
     <div class="iloveimg_settings__overview">
         <?php require_once 'overview.php'; ?>
-        <?php if ( $ilove_img_test_list_table->total_items ) : ?>
+        <?php if ( $ilove_img_test_list_table->pending_items ) : ?>
             <div class="iloveimg_settings__overview__compressAll">
                 <button type="button" id="iloveimg_allcompress" class="iloveimg-compress-all button button-small button-primary">
                     <span><?php echo esc_html_x( 'Compress all uploaded images', 'button', 'iloveimg' ); ?></span>

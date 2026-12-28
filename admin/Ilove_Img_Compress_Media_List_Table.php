@@ -23,6 +23,13 @@ class Ilove_Img_Compress_Media_List_Table extends WP_List_Table {
     public $total_items;
 
     /**
+     * Number of listed images not yet processed (status meta different from 2).
+     *
+     * @var int
+     */
+    public $pending_items = 0;
+
+    /**
      * Constructor method for the Image_List_Table class.
      *
      * Initializes the image list table, setting up parent defaults and properties.
@@ -225,8 +232,7 @@ class Ilove_Img_Compress_Media_List_Table extends WP_List_Table {
             FROM {$wpdb->prefix}posts
             WHERE {$wpdb->prefix}posts.post_type = 'attachment' AND 
                 {$wpdb->prefix}posts.post_status <> 'trash' AND 
-                {$wpdb->prefix}posts.post_mime_type IN ('image/jpg', 'image/jpeg', 'image/png', 'image/gif') AND 
-                {$wpdb->prefix}posts.ID NOT IN (SELECT post_id FROM {$wpdb->prefix}postmeta WHERE {$wpdb->prefix}postmeta.meta_key = 'iloveimg_status_compress' AND {$wpdb->prefix}postmeta.meta_value = 2)
+                {$wpdb->prefix}posts.post_mime_type IN ('image/jpg', 'image/jpeg', 'image/png', 'image/gif')
                 " . $order, // phpcs:ignore
             ARRAY_A
         );
@@ -246,6 +252,12 @@ class Ilove_Img_Compress_Media_List_Table extends WP_List_Table {
         $total_items       = count( $data );
         $per_page          = $total_items;
         $this->total_items = $total_items;
+
+        foreach ( $data as $row ) {
+            if ( 2 !== (int) get_post_meta( $row['ID'], 'iloveimg_status_compress', true ) ) {
+                ++$this->pending_items;
+            }
+        }
 
         /**
          * The WP_List_Table class does not handle pagination for us, so we need
