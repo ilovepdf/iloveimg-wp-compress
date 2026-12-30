@@ -379,13 +379,14 @@ body {
 								}
 							}
 
+							#iloveimg-backup-folder-size {
+								display: block;
+								margin-bottom: 8px;
+								font-style: italic;
+							}
+
 							button.button {
-								+span {
-									display: inline-block;
-									margin-top: 8px;
-									margin-left: 6px;
-									font-style: italic;
-								}
+								vertical-align: middle;
 							}
 						}
 

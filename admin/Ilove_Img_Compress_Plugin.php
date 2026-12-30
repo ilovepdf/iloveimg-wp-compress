@@ -656,9 +656,10 @@ class Ilove_Img_Compress_Plugin {
         $cursor     = isset( $_POST['cursor'] ) ? absint( $_POST['cursor'] ) : 0;
 
         // One extra ID tells whether more images remain after this batch.
-        $ids      = Ilove_Img_Compress_Backup::get_restorable_ids( $cursor, $batch_size + 1 );
-        $restored = 0;
-        $failed   = array();
+        $ids            = Ilove_Img_Compress_Backup::get_restorable_ids( $cursor, $batch_size + 1 );
+        $restored       = 0;
+        $restored_files = array();
+        $failed         = array();
 
         foreach ( array_slice( $ids, 0, $batch_size ) as $attachment_id ) {
             $result = Ilove_Img_Compress_Backup::restore( $attachment_id );
@@ -666,10 +667,15 @@ class Ilove_Img_Compress_Plugin {
             if ( is_wp_error( $result ) ) {
                 $failed[] = array(
                     'id'      => $attachment_id,
+                    'name'    => self::get_attachment_display_name( $attachment_id ),
                     'message' => $result->get_error_message(),
                 );
             } else {
                 ++$restored;
+                $restored_files[] = array(
+                    'id'   => $attachment_id,
+                    'name' => self::get_attachment_display_name( $attachment_id ),
+                );
             }
 
             $cursor = $attachment_id;
@@ -677,10 +683,11 @@ class Ilove_Img_Compress_Plugin {
 
         wp_send_json_success(
             array(
-                'done'     => count( $ids ) <= $batch_size,
-                'cursor'   => $cursor,
-                'restored' => $restored,
-                'failed'   => $failed,
+                'done'           => count( $ids ) <= $batch_size,
+                'cursor'         => $cursor,
+                'restored'       => $restored,
+                'restored_files' => $restored_files,
+                'failed'         => $failed,
             )
         );
     }
@@ -719,6 +726,29 @@ class Ilove_Img_Compress_Plugin {
         }
 
         wp_send_json_success( __( 'File restored successfully.', 'iloveimg' ), 200 );
+    }
+
+    /**
+     * Derive a display name for an attachment without exposing filesystem paths.
+     *
+     * Tries wp_basename( get_attached_file() ) first, falls back to the post title,
+     * then to the string "#<id>". Never returns a full path.
+     *
+     * @param int $attachment_id Attachment post ID.
+     * @return string Display name (filename or title or "#id").
+     */
+    private static function get_attachment_display_name( int $attachment_id ): string {
+        $path = get_attached_file( $attachment_id );
+        if ( $path ) {
+            return wp_basename( $path );
+        }
+
+        $title = get_the_title( $attachment_id );
+        if ( $title ) {
+            return $title;
+        }
+
+        return '#' . $attachment_id;
     }
 
     /**
