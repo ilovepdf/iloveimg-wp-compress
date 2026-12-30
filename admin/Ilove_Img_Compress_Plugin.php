@@ -241,7 +241,7 @@ class Ilove_Img_Compress_Plugin {
             wp_enqueue_script(
                 'iloveimg-compress-main',
                 plugins_url( '/assets/js/main.min.js', __DIR__ ),
-                array( 'jquery', 'wp-i18n' ),
+                array( 'jquery', 'wp-i18n', 'common' ),
                 filemtime( plugin_dir_path( __DIR__ ) . 'assets/js/main.min.js' ),
                 true
             );

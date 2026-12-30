@@ -13,7 +13,9 @@ $ilove_img_test_list_table = new Ilove_Img_Compress_Media_List_Table();
 $ilove_img_test_list_table->prepare_items();
 
 ?>
-<div class="wrap iloveimg_settings">
+<?php // phpcs:disable WordPress.Security.NonceVerification.Recommended -- Display-only counts, no action is taken. ?>
+<div class="wrap iloveimg_settings" data-deleted="<?php echo esc_attr( isset( $_GET['deleted'] ) ? absint( wp_unslash( $_GET['deleted'] ) ) : 0 ); ?>" data-delete-failed="<?php echo esc_attr( isset( $_GET['delete_failed'] ) ? absint( wp_unslash( $_GET['delete_failed'] ) ) : 0 ); ?>">
+<?php // phpcs:enable WordPress.Security.NonceVerification.Recommended ?>
     <img src="<?php echo esc_url( ILOVE_IMG_COMPRESS_PLUGIN_URL . 'assets/images/logo.svg' ); ?>" class="logo" />
     <div class="iloveimg_settings__overview">
         <?php require_once 'overview.php'; ?>
@@ -28,38 +30,6 @@ $ilove_img_test_list_table->prepare_items();
     </div>
 
     <div class="wrap">
-        <?php
-        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- Displaying success message from redirect, no action taken
-        // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Local scope variables for view template
-
-        if ( isset( $_GET['deleted'] ) && intval( $_GET['deleted'] ) > 0 ) :
-			?>
-            <div class="notice notice-success is-dismissible">
-                <p>
-                    <?php
-                    /* translators: %s: number of images deleted */
-                    echo esc_html( sprintf( _n( '%s image deleted successfully.', '%s images deleted successfully.', intval( $_GET['deleted'] ), 'iloveimg' ), intval( $_GET['deleted'] ) ) );
-                    ?>
-                </p>
-            </div>
-			<?php
-        endif;
-
-        if ( isset( $_GET['delete_failed'] ) && intval( $_GET['delete_failed'] ) > 0 ) :
-			?>
-            <div class="notice notice-error is-dismissible">
-                <p>
-                    <?php
-                    /* translators: %s: number of images that could not be deleted */
-                    echo esc_html( sprintf( _n( '%s image could not be deleted.', '%s images could not be deleted.', intval( $_GET['delete_failed'] ), 'iloveimg' ), intval( $_GET['delete_failed'] ) ) );
-                    ?>
-                </p>
-            </div>
-			<?php
-        endif;
-        // phpcs:enable WordPress.Security.NonceVerification.Recommended
-        // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
-        ?>
         <form id="images-filter" method="get">
             <input type="hidden" name="page" value="iloveimg-media-page" />
             <?php wp_nonce_field( 'iloveimg_bulk_compress_action', 'iloveimg_bulk_nonce' ); ?>

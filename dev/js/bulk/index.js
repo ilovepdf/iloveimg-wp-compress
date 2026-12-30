@@ -11,7 +11,7 @@
  * the convention already used in compress/index.js.
  */
 
-import { __, sprintf } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import { showAdminNotice } from '../components';
 import { runQueue } from './queue';
 import { applyFragment, markRowFailed } from '../common/rowStatus';
@@ -230,5 +230,63 @@ export function initOwnPageBulkQueue() {
 	attachBulkInterceptor( form, {
 		// NOTE: compress passes the base name WITHOUT brackets ('image'), NOT 'image[]'.
 		checkboxName: 'image',
+	} );
+}
+
+/**
+ * Show the result notice of the Overview page's server-side bulk delete.
+ *
+ * The delete handler redirects back with `deleted` / `delete_failed` counts in the
+ * query string. Counts are read from data attributes rendered by PHP because WordPress
+ * core strips `deleted` from the URL (wp_admin_canonical_url) before this script runs. The notice is rendered with `showAdminNotice` (top of the screen,
+ * plugin styling) like every other notice on this page. It runs in a jQuery ready
+ * handler: the script depends on `common`, so WordPress core's `common.js` registers
+ * its ready handler first. jQuery 3 runs ready handlers in registration order, so
+ * the notice is added after `common.js` has moved the existing notices (which would
+ * otherwise place it under "Summary"). Query args are
+ * then removed from the URL so a refresh does not repeat the notice.
+ */
+export function initDeleteResultNotice() {
+	var params = new URLSearchParams( window.location.search );
+	if ( params.get( 'page' ) !== 'iloveimg-media-page' ) {
+		return;
+	}
+
+	var wrap = document.querySelector( '.iloveimg_settings[data-deleted]' );
+	if ( ! wrap ) {
+		return;
+	}
+
+	var deleted = parseInt( wrap.dataset.deleted, 10 );
+	var failed = parseInt( wrap.dataset.deleteFailed, 10 );
+	var hasDeleted = ! isNaN( deleted ) && deleted > 0;
+	var hasFailed = ! isNaN( failed ) && failed > 0;
+
+	if ( params.has( 'deleted' ) || params.has( 'delete_failed' ) ) {
+		params.delete( 'deleted' );
+		params.delete( 'delete_failed' );
+		var query = params.toString();
+		window.history.replaceState( null, '', window.location.pathname + ( query ? '?' + query : '' ) + window.location.hash );
+	}
+
+	if ( ! hasDeleted && ! hasFailed ) {
+		return;
+	}
+
+	jQuery( function () {
+		if ( hasDeleted ) {
+			showAdminNotice(
+				/* translators: %d: number of images deleted */
+				sprintf( _n( '%d image deleted successfully.', '%d images deleted successfully.', deleted, 'iloveimg' ), deleted ),
+				'success'
+			);
+		}
+		if ( hasFailed ) {
+			showAdminNotice(
+				/* translators: %d: number of images that could not be deleted */
+				sprintf( _n( '%d image could not be deleted.', '%d images could not be deleted.', failed, 'iloveimg' ), failed ),
+				'error'
+			);
+		}
 	} );
 }
