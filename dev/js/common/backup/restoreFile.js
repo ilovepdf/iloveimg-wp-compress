@@ -51,12 +51,12 @@ export const initRestoreFile = () => {
 					dataType: 'json',
 					success: function (data) {
 						element.nextAll('.loading').hide();
-						element.nextAll('.success').html(data.data).show();
+						element.nextAll('.success').text(data.data).show();
 						location.reload();
 					},
 					error: function (error) {
 						element.nextAll('.loading').hide();
-						element.nextAll('.error').html(error.responseJSON.data).show();
+						element.nextAll('.error').text(error.responseJSON.data).show();
 						element.show();
 					},
 				});
