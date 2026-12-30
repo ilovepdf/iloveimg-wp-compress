@@ -3,25 +3,49 @@ import { _x } from '@wordpress/i18n';
 /**
  * Create the component for the dialog box.
  *
+ * Built with DOM APIs so translated/dynamic strings are set via textContent and
+ * never parsed as HTML (MED-001 hardening). The returned element has the same ids
+ * and class names as before so existing selectors continue to work.
+ *
  * @param {string} content content of the dialog box.
  * @param {string} title title of the dialog box.
  * @param {string} buttonActionText text for the action button.
- * @returns {string} HTML component of the dialog box.
+ * @returns {HTMLDialogElement} dialog DOM element ready to append.
  */
 export const createDialogComponent = (content, title, buttonActionText) => {
-    const dialogComponent = `<dialog id="iloveimg-compress-restore-dialog" class="iloveimg-restore-dialog"><h2 class="iloveimg-title-dialog">${title}</h2>
-                <p class="iloveimg-content-dialog">${content}</p>
-                <div class="iloveimg-btn-groups">
-                    <button id="iloveimg-compress-dialog-aceptted" class="button-primary">${buttonActionText}</button>
-                    <button id="iloveimg-compress-dialog-close" class="button-secondary">${_x(
-        'Cancel',
-        'button dialog box',
-        'iloveimg'
-    )}</button>
-                </div>
-            </dialog>`;
+    const dialog = document.createElement('dialog');
+    dialog.id = 'iloveimg-compress-restore-dialog';
+    dialog.className = 'iloveimg-restore-dialog';
 
-    return dialogComponent;
+    const h2 = document.createElement('h2');
+    h2.className = 'iloveimg-title-dialog';
+    h2.textContent = title;
+
+    const p = document.createElement('p');
+    p.className = 'iloveimg-content-dialog';
+    p.textContent = content;
+
+    const btnGroup = document.createElement('div');
+    btnGroup.className = 'iloveimg-btn-groups';
+
+    const btnConfirm = document.createElement('button');
+    btnConfirm.id = 'iloveimg-compress-dialog-aceptted';
+    btnConfirm.className = 'button-primary';
+    btnConfirm.textContent = buttonActionText;
+
+    const btnClose = document.createElement('button');
+    btnClose.id = 'iloveimg-compress-dialog-close';
+    btnClose.className = 'button-secondary';
+    btnClose.textContent = _x('Cancel', 'button dialog box', 'iloveimg');
+
+    btnGroup.appendChild(btnConfirm);
+    btnGroup.appendChild(btnClose);
+
+    dialog.appendChild(h2);
+    dialog.appendChild(p);
+    dialog.appendChild(btnGroup);
+
+    return dialog;
 };
 
 /**
