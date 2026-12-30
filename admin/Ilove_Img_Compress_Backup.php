@@ -178,6 +178,18 @@ class Ilove_Img_Compress_Backup {
     }
 
     /**
+     * Remove the "already processed" marker. Only the marker: backups and backup records are kept.
+     *
+     * For a job that set the marker but ended without writing any file, so the first backup is not blocked.
+     *
+     * @param int $id Attachment ID.
+     * @return void
+     */
+    public static function unmark_processed( int $id ): void {
+        delete_post_meta( $id, self::PROCESSED_META );
+    }
+
+    /**
      * Whether either plugin has modified the attachment since its last Restore.
      *
      * The result metas cover images processed before the marker existed.

@@ -46,6 +46,7 @@ class Ilove_Img_Compress_Process {
      *                     An image that already has compression results returns `error => false, skipped => true`
      *                     with the stored `images` meta; one being compressed right now returns `error => true`.
      *                     Neither case writes anything.
+     * @throws \Throwable Only internally: a 401 from the service is rethrown to the outer catch, which turns it into the credentials error.
      *
      * @since 1.0.0
      * @access public
@@ -54,8 +55,12 @@ class Ilove_Img_Compress_Process {
         global $wpdb;
         Iloveimg::setClientVersion( ILOVE_IMG_COMPRESS_API_CLIENT_VERSION );
 
-        $images         = array();
         $file_mime_type = get_post_mime_type( $images_id );
+        $images         = array();
+
+        // Defaults keep the processed marker untouched for exits before the job sets it.
+        $was_processed = true;
+        $file_written  = false;
 
         try {
 
@@ -129,13 +134,24 @@ class Ilove_Img_Compress_Process {
                     );
                 }
 
+                // Read before the job writes anything: the marker is shared with the watermark plugin.
+                $was_processed = Ilove_Img_Compress_Backup::is_processed( (int) $images_id );
+
                 // Written whatever the backup toggle says, so a later backup never stores a processed file as the original.
                 Ilove_Img_Compress_Backup::mark_processed( (int) $images_id );
+
+                $failed          = array();
+                $processed_paths = array();
 
                 foreach ( $_sizes as $_size ) {
                     // C3: Guard wp_get_attachment_image_src() — returns false for missing/invalid sizes.
                     $image = wp_get_attachment_image_src( $images_id, $_size );
-                    if ( ! is_array( $image ) || empty( $image[0] ) ) {
+
+                    // For a size WordPress did not generate, it falls back to the full image URL with
+                    // $image[3] === false. Compressing that file again under this size's name would
+                    // count the original twice, so only `full` may use a non-intermediate result.
+                    if ( ! is_array( $image ) || empty( $image[0] ) || ( 'full' !== $_size && empty( $image[3] ) ) ) {
+                        $images[ $_size ] = $this->size_entry( 0, null, Ilove_Img_Compress_Resources::SIZE_STATUS_SKIPPED, Ilove_Img_Compress_Resources::SIZE_REASON_FILE_MISSING );
                         continue;
                     }
 
@@ -144,19 +160,32 @@ class Ilove_Img_Compress_Process {
                     $path_file = $this->resolve_source_path( $image[0] );
 
                     if ( '' === $path_file || ! file_exists( $path_file ) ) {
+                        $images[ $_size ] = $this->size_entry( 0, null, Ilove_Img_Compress_Resources::SIZE_STATUS_SKIPPED, Ilove_Img_Compress_Resources::SIZE_REASON_FILE_MISSING );
                         continue;
                     }
 
-                    $images[ $_size ] = array(
-						'initial'    => filesize( $path_file ),
-						'compressed' => null,
-					);
+                    $initial = (int) filesize( $path_file );
 
-                    if ( in_array( $_size, $options_compress['iloveimg_field_sizes'], true ) ) {
+                    if ( ! in_array( $_size, $options_compress['iloveimg_field_sizes'], true ) ) {
+                        $images[ $_size ] = $this->size_entry( $initial, null, Ilove_Img_Compress_Resources::SIZE_STATUS_SKIPPED, Ilove_Img_Compress_Resources::SIZE_REASON_NOT_SELECTED );
+                        continue;
+                    }
+
+                    // Another size that resolves to the same file was already sent: compressing it again would
+                    // count one file twice. Recorded before the service call so a failure is not retried for the alias.
+                    if ( isset( $processed_paths[ $path_file ] ) ) {
+                        $images[ $_size ] = $this->size_entry( $initial, null, Ilove_Img_Compress_Resources::SIZE_STATUS_SKIPPED, Ilove_Img_Compress_Resources::SIZE_REASON_SHARED_FILE );
+                        continue;
+                    }
+
+                    $processed_paths[ $path_file ] = $_size;
+
+                    try {
                         if ( 'full' === $_size ) {
                             if ( isset( $options_compress['iloveimg_field_resize_full'] ) && 'on' === $options_compress['iloveimg_field_resize_full'] ) {
-                                $metadata = wp_get_attachment_metadata( $images_id );
-                                $editor   = wp_get_image_editor( $path_file );
+                                $file_written = true;
+                                $metadata     = wp_get_attachment_metadata( $images_id );
+                                $editor       = wp_get_image_editor( $path_file );
 
                                 if ( ! is_wp_error( $editor ) ) {
                                     $editor->resize( $options_compress['iloveimg_field_size_full_width'], $options_compress['iloveimg_field_size_full_height'], false );
@@ -179,27 +208,58 @@ class Ilove_Img_Compress_Process {
                                 wp_update_attachment_metadata( $images_id, $metadata );
                             }
                         }
-                        $my_task          = new CompressImageTask( $this->proyect_public, $this->secret_key );
-                        $file             = $my_task->addFile( $path_file );
-                        $execute_compress = $my_task->execute();
 
-                        if ( $execute_compress ) { /* @phpstan-ignore-line */
-                            $my_task->download( dirname( $path_file ) );
-                            $compressed_size = filesize( $path_file );
-
-                            // Always set the compressed size after compression
-                            $images[ $_size ]['compressed'] = $compressed_size;
-                        } else {
-                            // C1: Return a proper error array so callers that test $result['error'] behave correctly.
-                            update_post_meta( $images_id, 'iloveimg_status_compress', 0 );
-                            delete_post_meta( $images_id, 'iloveimg_compress_started' );
-                            return array(
-                                'error'     => true,
-                                'error_msg' => __( 'Compression API returned no result.', 'iloveimg' ),
-                            );
+                        $executed = $this->compress_file( $path_file, $file_written );
+                    } catch ( \Throwable $e ) {
+                        // Invalid credentials fail every size the same way: stop and show the credentials message.
+                        if ( 401 === $e->getCode() ) {
+                            throw $e;
                         }
-					}
+
+                        error_log( sprintf( 'Compress size "%s" of attachment %d failed: %s', $_size, $images_id, $e->getMessage() ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+                        $executed = false;
+                    }
+
+                    if ( ! $executed ) {
+                        $failed[]         = $_size;
+                        $images[ $_size ] = $this->size_entry( $initial, null, Ilove_Img_Compress_Resources::SIZE_STATUS_FAILED, Ilove_Img_Compress_Resources::SIZE_REASON_API_ERROR );
+                        continue;
+                    }
+
+                    // filesize() is cached per path and this one was measured before the download.
+                    clearstatcache( true, $path_file );
+                    $compressed_size = (int) filesize( $path_file );
+
+                    if ( $compressed_size > 0 && $compressed_size < $initial ) {
+                        $images[ $_size ] = $this->size_entry( $initial, $compressed_size, Ilove_Img_Compress_Resources::SIZE_STATUS_APPLIED );
+                    } else {
+                        $images[ $_size ] = $this->size_entry( $initial, $compressed_size, Ilove_Img_Compress_Resources::SIZE_STATUS_SKIPPED, Ilove_Img_Compress_Resources::SIZE_REASON_NOT_REDUCED );
+                    }
                 }
+
+                $counts = Ilove_Img_Compress_Resources::count_size_outcomes( $images );
+
+                // Nothing was compressed and something failed: keep the image retryable and name the failed sizes.
+                if ( 0 === $counts['applied'] && $failed ) {
+                    // Roll the marker back first, so a concurrent watermark job never sees a free status with the marker still set.
+                    // A narrow cross-plugin race remains (needs locking across plugins); documented, not solved.
+                    if ( ! $was_processed && ! $file_written ) {
+                        Ilove_Img_Compress_Backup::unmark_processed( (int) $images_id );
+                    }
+
+                    update_post_meta( $images_id, 'iloveimg_status_compress', 0 );
+                    delete_post_meta( $images_id, 'iloveimg_compress_started' );
+
+                    return array(
+                        'error'     => true,
+                        'error_msg' => sprintf(
+                            /* translators: %s: comma-separated list of image size names */
+                            __( 'Could not compress these sizes: %s. Please try again.', 'iloveimg' ),
+                            implode( ', ', $failed )
+                        ),
+                    );
+                }
+
                 update_post_meta( $images_id, 'iloveimg_compress', $images );
                 update_post_meta( $images_id, 'iloveimg_status_compress', 2 ); // status compressed
 
@@ -220,6 +280,11 @@ class Ilove_Img_Compress_Process {
                 );
             }
         } catch ( \Throwable $e ) { // H3: catch \Throwable so PHP 8.4 TypeError/Error are caught and status is not left stuck at 1.
+            // Marker first, then the status (see the "nothing applied" exit above).
+            if ( ! $was_processed && ! $file_written ) {
+                Ilove_Img_Compress_Backup::unmark_processed( (int) $images_id );
+            }
+
             update_post_meta( $images_id, 'iloveimg_status_compress', 0 );
             delete_post_meta( $images_id, 'iloveimg_compress_started' );
             error_log( 'Exception on Compress Method: ' . $e->getMessage() ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
@@ -235,6 +300,64 @@ class Ilove_Img_Compress_Process {
                 'error_msg' => $error_msg,
             );
         }
+    }
+
+    /**
+     * Compress one file in place with the iLoveIMG service.
+     *
+     * Kept separate so the API call is the only thing a test has to replace.
+     *
+     * The SDK signals failures with exceptions, which propagate; the falsy-result branch is only defensive.
+     * `download()` is the only call that writes the file, so the flag is raised right before it.
+     *
+     * @param string $path_file    Absolute path of the file to compress.
+     * @param bool   $file_written Set to true right before the result is downloaded over the file.
+     *
+     * @return bool False when the service returned no result; SDK exceptions propagate.
+     *
+     * @since 3.0.0
+     */
+    protected function compress_file( string $path_file, bool &$file_written ): bool {
+        $my_task          = new CompressImageTask( $this->proyect_public, $this->secret_key );
+        $file             = $my_task->addFile( $path_file );
+        $execute_compress = $my_task->execute();
+
+        if ( ! $execute_compress ) { /* @phpstan-ignore-line */
+            return false;
+        }
+
+        $file_written = true;
+        $my_task->download( dirname( $path_file ) );
+
+        return true;
+    }
+
+    /**
+     * Build the per-size entry stored in the `iloveimg_compress` meta.
+     *
+     * `initial` and `compressed` are always present so the previous plugin version can still read it.
+     *
+     * @param int         $initial    Original size in bytes (0 when there is no file).
+     * @param int|null    $compressed Size in bytes after compression, or null when it was not compressed.
+     * @param string      $status     A Ilove_Img_Compress_Resources::SIZE_STATUS_* value.
+     * @param string|null $reason     A Ilove_Img_Compress_Resources::SIZE_REASON_* value; omitted for applied sizes.
+     *
+     * @return array<string, int|string|null> The entry.
+     *
+     * @since 3.0.0
+     */
+    private function size_entry( int $initial, ?int $compressed, string $status, ?string $reason = null ): array {
+        $entry = array(
+            'initial'    => $initial,
+            'compressed' => $compressed,
+            'status'     => $status,
+        );
+
+        if ( null !== $reason ) {
+            $entry['reason'] = $reason;
+        }
+
+        return $entry;
     }
 
     /**

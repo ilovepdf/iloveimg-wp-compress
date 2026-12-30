@@ -99,6 +99,7 @@ Fixed
 * Backups are no longer lost or overwritten when images are processed concurrently (for example Compress and Watermark together): each attachment has its own backup record, and backups of same-named files in different upload folders no longer collide.
 * Restore verifies the restored file, keeps the backup if anything fails and reports errors. Restore all works in resumable batches of 10 and lists images that could not be restored. Clear backup reports failures.
 * Restore, Restore all and Clear backup are available whenever backups exist, regardless of the backup setting.
+* The compression summary now reads "Compressed X of Y sizes" and always matches the detail. Sizes that were skipped (not selected, no file, or no size reduction) or failed are listed with their reason. One failing size no longer discards the sizes already compressed, and sizes WordPress did not generate are no longer compressed again from the original image.
 
 Security
 * Single-image Restore now requires the upload_files capability, edit permission on the attachment and an action-specific nonce. Admin pages opened before the update need a refresh.

@@ -26,6 +26,172 @@ class Ilove_Img_Compress_Resources {
     const IMAGE_VERSION_ARG = 'iloveimg_v';
 
     /**
+     * Outcome of a size: the compression result was applied and is smaller than the original.
+     *
+     * Same vocabulary as iloveimg-wp-watermark.
+     *
+     * @since 3.0.0
+     * @var string
+     */
+    const SIZE_STATUS_APPLIED = 'applied';
+
+    /**
+     * Outcome of a size: it was not processed, or its result was discarded. See the SIZE_REASON_* constants.
+     *
+     * @since 3.0.0
+     * @var string
+     */
+    const SIZE_STATUS_SKIPPED = 'skipped';
+
+    /**
+     * Outcome of a size: the compression service failed for it.
+     *
+     * @since 3.0.0
+     * @var string
+     */
+    const SIZE_STATUS_FAILED = 'failed';
+
+    /**
+     * Reason: the size is not enabled in the plugin settings.
+     *
+     * @since 3.0.0
+     * @var string
+     */
+    const SIZE_REASON_NOT_SELECTED = 'not_selected';
+
+    /**
+     * Reason: there is no URL or file for the size (including sizes WordPress did not generate).
+     *
+     * @since 3.0.0
+     * @var string
+     */
+    const SIZE_REASON_FILE_MISSING = 'file_missing';
+
+    /**
+     * Reason: the service result is not smaller than the original.
+     *
+     * @since 3.0.0
+     * @var string
+     */
+    const SIZE_REASON_NOT_REDUCED = 'not_reduced';
+
+    /**
+     * Reason: the compression service returned an error for the size.
+     *
+     * @since 3.0.0
+     * @var string
+     */
+    const SIZE_REASON_API_ERROR = 'api_error';
+
+    /**
+     * Reason: another size of the image resolves to the same file, which was already processed.
+     *
+     * @since 3.0.0
+     * @var string
+     */
+    const SIZE_REASON_SHARED_FILE = 'shared_file';
+
+    /**
+     * Get the outcome of one size entry stored in the `iloveimg_compress` meta.
+     *
+     * Uses the stored status when it is a known one. Entries written by previous versions have no status,
+     * so it is derived from their `initial` / `compressed` bytes.
+     *
+     * @param mixed $entry One per-size entry (`initial`, `compressed`, and optionally `status` / `reason`).
+     * @return array{status: string, reason: string} The outcome; `reason` is an empty string when there is none.
+     *
+     * @since 3.0.0
+     */
+    public static function get_size_outcome( $entry ) {
+        if ( ! is_array( $entry ) ) {
+            return array(
+                'status' => self::SIZE_STATUS_SKIPPED,
+                'reason' => '',
+            );
+        }
+
+        $initial    = isset( $entry['initial'] ) ? (int) $entry['initial'] : 0;
+        $compressed = isset( $entry['compressed'] ) ? (int) $entry['compressed'] : 0;
+        $reduced    = $compressed > 0 && $compressed < $initial;
+
+        // A stored "applied" is only trusted when the bytes agree, so the detail never divides by zero.
+        if ( isset( $entry['status'] ) && is_string( $entry['status'] ) ) {
+            $stored_is_valid = self::SIZE_STATUS_APPLIED === $entry['status']
+                ? $reduced
+                : in_array( $entry['status'], array( self::SIZE_STATUS_SKIPPED, self::SIZE_STATUS_FAILED ), true );
+
+            if ( $stored_is_valid ) {
+                return array(
+                    'status' => $entry['status'],
+                    'reason' => ( isset( $entry['reason'] ) && is_string( $entry['reason'] ) ) ? $entry['reason'] : '',
+                );
+            }
+        }
+
+        // Legacy entry: the old writer stored null only for sizes that were not selected.
+        if ( ! isset( $entry['compressed'] ) ) {
+            return array(
+                'status' => self::SIZE_STATUS_SKIPPED,
+                'reason' => self::SIZE_REASON_NOT_SELECTED,
+            );
+        }
+
+        if ( $reduced ) {
+            return array(
+                'status' => self::SIZE_STATUS_APPLIED,
+                'reason' => '',
+            );
+        }
+
+        return array(
+            'status' => self::SIZE_STATUS_SKIPPED,
+            'reason' => self::SIZE_REASON_NOT_REDUCED,
+        );
+    }
+
+    /**
+     * Whether a size entry counts as compressed (its result was applied and is smaller).
+     *
+     * @param mixed $entry One per-size entry of the `iloveimg_compress` meta.
+     * @return bool True when the size was compressed.
+     *
+     * @since 3.0.0
+     */
+    public static function is_size_compressed( $entry ) {
+        return self::SIZE_STATUS_APPLIED === self::get_size_outcome( $entry )['status'];
+    }
+
+    /**
+     * Count the outcomes of all sizes of an image.
+     *
+     * @param mixed $sizes The `iloveimg_compress` meta value (per-size entries keyed by size name).
+     * @return array{applied: int, skipped: int, failed: int, total: int} Count per outcome and the total of sizes.
+     *
+     * @since 3.0.0
+     */
+    public static function count_size_outcomes( $sizes ) {
+        $counts = array(
+            'applied' => 0,
+            'skipped' => 0,
+            'failed'  => 0,
+            'total'   => 0,
+        );
+
+        if ( ! is_array( $sizes ) ) {
+            return $counts;
+        }
+
+        foreach ( $sizes as $entry ) {
+            $status = self::get_size_outcome( $entry )['status'];
+
+            ++$counts[ $status ];
+            ++$counts['total'];
+        }
+
+        return $counts;
+    }
+
+    /**
      * Get an array of image size options for image type selection.
      *
      * This method retrieves an array of image size options to be used for image type selection
@@ -74,7 +240,7 @@ class Ilove_Img_Compress_Resources {
      * This method calculates the percentage of savings achieved through image compression
      * by comparing the initial image size with the compressed image size.
      *
-     * @param array $images An array of image data including initial and compressed sizes.
+     * @param mixed $images The per-size entries (`iloveimg_compress` meta) with initial and compressed sizes.
      * @return float The percentage of savings achieved.
      *
      * @since 1.0.0
@@ -82,9 +248,12 @@ class Ilove_Img_Compress_Resources {
     public static function get_saving( $images ) {
         $initial    = 0;
         $compressed = 0;
+        if ( ! is_array( $images ) ) {
+            return 0;
+        }
         foreach ( $images as $image ) {
-            // Only count sizes that were actually compressed (not null, > 0, and less than initial)
-            if ( ! is_null( $image['compressed'] ) && $image['compressed'] > 0 && $image['compressed'] < $image['initial'] ) {
+            // Only count sizes that were actually compressed.
+            if ( self::is_size_compressed( $image ) ) {
                 $initial    += $image['initial'];
                 $compressed += $image['compressed'];
             }
@@ -161,17 +330,8 @@ class Ilove_Img_Compress_Resources {
      */
     public static function get_sizes_compressed( $column_id ) {
         $images = get_post_meta( $column_id, 'iloveimg_compress', true );
-        $count  = 0;
-        if ( ! $images ) {
-            return $count;
-        }
-        foreach ( $images as $image ) {
-            // Only count sizes that were actually compressed (not null, > 0, and less than initial)
-            if ( ! is_null( $image['compressed'] ) && $image['compressed'] > 0 && $image['compressed'] < $image['initial'] ) {
-                ++$count;
-            }
-        }
-        return $count;
+
+        return self::count_size_outcomes( $images )['applied'];
     }
 
     /**
@@ -208,8 +368,10 @@ class Ilove_Img_Compress_Resources {
      * @since 1.0.0
      */
     public static function render_compress_details( $image_id ) {
-        $_sizes            = get_post_meta( $image_id, 'iloveimg_compress', true ) ? get_post_meta( $image_id, 'iloveimg_compress', true ) : false;
-        $images_compressed = self::get_sizes_compressed( $image_id );
+        $_sizes   = get_post_meta( $image_id, 'iloveimg_compress', true );
+        $_sizes   = is_array( $_sizes ) ? $_sizes : array();
+        $outcomes = self::count_size_outcomes( $_sizes );
+        $saving   = self::get_saving( $_sizes );
 
         ?>
         <div id="iloveimg_detaills_compress_<?php echo (int) $image_id; ?>" style="display:none;">
@@ -218,63 +380,118 @@ class Ilove_Img_Compress_Resources {
                     <th><?php echo esc_html_x( 'File Name', 'column name', 'iloveimg' ); ?></th>
                     <th><?php echo esc_html_x( 'Original', 'column name', 'iloveimg' ); ?></th>
                     <th><?php echo esc_html_x( 'Compressed', 'column name', 'iloveimg' ); ?></th>
-                    <?php
-                    $total_size       = 0;
-                    $total_compressed = 0;
-
-                    if ( $_sizes ) {
-                        foreach ( $_sizes as $key => $size ) {
-                            ?>
-                            <tr>
-                                <td><?php echo esc_attr( $key ); ?></td>
-                                <td><?php echo (float) round( $size['initial'] / 1024 ); ?> KB</td>
-                                <td>
-                                <?php
-                                if ( $size['compressed'] ) {
-                                    $percent          = (int) ( 100 - round( ( $size['compressed'] * 100 ) / $size['initial'] ) );
-                                    $total_size       = $total_size + (int) $size['initial'];
-                                    $total_compressed = $total_compressed + (int) $size['compressed'];
-                                    if ( $percent > 0 ) {
-                                        echo (float) round( $size['compressed'] / 1024 ) . ' KB';
-                                        ?>
-                                        <small class="iloveimg__badge__percent">-<?php echo (int) $percent; ?>%</small>
-                                        <?php
-                                    } else {
-                                        esc_html_e( 'Not compressed', 'iloveimg' );
-                                    }
-                                } else {
-                                    esc_html_e( 'Not compressed', 'iloveimg' );
-                                }
-                                ?>
-                                    </td>
-                                </tr>
-                            <?php
-                        }
-                    }
-                    ?>
                 </tr>
+                <?php
+                foreach ( $_sizes as $key => $size ) {
+                    $outcome = self::get_size_outcome( $size );
+                    $initial = ( is_array( $size ) && isset( $size['initial'] ) ) ? (int) $size['initial'] : 0;
+                    ?>
+                    <tr>
+                        <td><?php echo esc_html( $key ); ?></td>
+                        <td>
+                            <?php
+                            if ( $initial > 0 ) {
+                                echo esc_html( round( $initial / 1024 ) . ' KB' );
+                            } else {
+                                echo '&mdash;';
+                            }
+                            ?>
+                        </td>
+                        <td>
+                        <?php
+                        if ( self::SIZE_STATUS_APPLIED === $outcome['status'] ) {
+                            // Applied entries always have initial > 0, so there is no division by zero.
+                            $percent = 100 - round( ( (int) $size['compressed'] * 100 ) / $initial );
+                            echo esc_html( round( (int) $size['compressed'] / 1024 ) . ' KB' );
+                            ?>
+                            <small class="iloveimg__badge__percent">
+                                <?php echo $percent >= 1 ? esc_html( '-' . (int) $percent . '%' ) : esc_html( '-<1%' ); ?>
+                            </small>
+                            <?php
+                        } else {
+                            echo esc_html( self::get_outcome_label( $outcome['status'], $outcome['reason'] ) );
+                        }
+                        ?>
+                        </td>
+                    </tr>
+                    <?php
+                }
+                ?>
             </table>
         </div>
-        <!-- <p>Now <?php echo (float) self::get_saving( $_sizes ); ?>% smaller!</p> -->
-        <p><a href="#TB_inline?&width=550&height=440&inlineId=iloveimg_detaills_compress_<?php echo (int) $image_id; ?>" class="thickbox iloveimg_sizes_compressed" title="<?php echo esc_html( get_the_title( $image_id ) ); ?>">
+        <p><a href="#TB_inline?&width=550&height=440&inlineId=iloveimg_detaills_compress_<?php echo (int) $image_id; ?>" class="thickbox iloveimg_sizes_compressed" title="<?php echo esc_attr( get_the_title( $image_id ) ); ?>">
             <?php
             printf(
-                /* translators: %d: number of compressed images */
-                esc_html__( '%d sizes compressed', 'iloveimg' ),
-                (int) $images_compressed
+                esc_html(
+                    /* translators: 1: number of compressed sizes, 2: total number of sizes */
+                    _n( 'Compressed %1$d of %2$d size', 'Compressed %1$d of %2$d sizes', $outcomes['total'], 'iloveimg' )
+                ),
+                (int) $outcomes['applied'],
+                (int) $outcomes['total']
             );
             ?>
         </a>
         <small class="iloveimg__badge__percent">
             <?php
-            if ( 0 !== $total_size ) {
-                printf( '-%d%%', (float) ( 100 - round( ( $total_compressed * 100 ) / $total_size ) ) );
+            if ( $saving > 0 ) {
+                echo esc_html( '-' . (int) $saving . '%' );
             } else {
-                echo 0 . '%';
+                echo esc_html( '0%' );
             }
             ?>
-        </small></p>
+        </small>
         <?php
+        $notes = array();
+        if ( $outcomes['skipped'] > 0 ) {
+            /* translators: %d: number of skipped sizes */
+            $notes[] = sprintf( _n( '%d skipped', '%d skipped', $outcomes['skipped'], 'iloveimg' ), $outcomes['skipped'] );
+        }
+        if ( $outcomes['failed'] > 0 ) {
+            /* translators: %d: number of failed sizes */
+            $notes[] = sprintf( _n( '%d failed', '%d failed', $outcomes['failed'], 'iloveimg' ), $outcomes['failed'] );
+        }
+        if ( $notes ) {
+            ?>
+            <span class="iloveimg-sizes-outcome"><?php echo esc_html( implode( ', ', $notes ) ); ?></span>
+            <?php
+        }
+        ?>
+        </p>
+        <?php
+    }
+
+    /**
+     * Get the translated label that explains why a size was not compressed.
+     *
+     * One message per status and reason pair, so translators get whole sentences. The raw service error
+     * is never part of it.
+     *
+     * @param string $status A SIZE_STATUS_* value.
+     * @param string $reason A SIZE_REASON_* value, or an empty string.
+     * @return string The label.
+     *
+     * @since 3.0.0
+     */
+    private static function get_outcome_label( $status, $reason ) {
+        if ( self::SIZE_STATUS_FAILED === $status ) {
+            if ( self::SIZE_REASON_API_ERROR === $reason ) {
+                return __( 'Failed: compression error', 'iloveimg' );
+            }
+            return __( 'Failed', 'iloveimg' );
+        }
+
+        switch ( $reason ) {
+            case self::SIZE_REASON_NOT_SELECTED:
+                return __( 'Skipped: not selected in settings', 'iloveimg' );
+            case self::SIZE_REASON_FILE_MISSING:
+                return __( 'Skipped: no file for this size', 'iloveimg' );
+            case self::SIZE_REASON_NOT_REDUCED:
+                return __( 'Skipped: no size reduction', 'iloveimg' );
+            case self::SIZE_REASON_SHARED_FILE:
+                return __( 'Skipped: same file as another size', 'iloveimg' );
+            default:
+                return __( 'Skipped', 'iloveimg' );
+        }
     }
 
     /**
@@ -415,7 +632,7 @@ class Ilove_Img_Compress_Resources {
             if ( is_array( $images ) ) {
                 // Check if at least one size was actually compressed (compressed < initial)
                 foreach ( $images as $image ) {
-                    if ( ! is_null( $image['compressed'] ) && $image['compressed'] > 0 && $image['compressed'] < $image['initial'] ) {
+                    if ( self::is_size_compressed( $image ) ) {
                         ++$count;
                         break; // Count this image once and move to next
                     }
@@ -475,8 +692,8 @@ class Ilove_Img_Compress_Resources {
 
             if ( is_array( $stadistics ) ) {
                 foreach ( $stadistics as $key => $value ) {
-                    // Only count sizes that were actually compressed (compressed < initial)
-                    if ( ! is_null( $value['compressed'] ) && $value['compressed'] > 0 && $value['compressed'] < $value['initial'] ) {
+                    // Only count sizes that were actually compressed.
+                    if ( self::is_size_compressed( $value ) ) {
                         $total            = $total + (int) $value['initial'];
                         $total_compressed = $total_compressed + (int) $value['compressed'];
                     }

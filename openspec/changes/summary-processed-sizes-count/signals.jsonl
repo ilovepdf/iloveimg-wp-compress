@@ -1,0 +1,3 @@
+{"kind":"finding","category":"test-gate","code":"probe-not-executed","severity":"HIGH","task":null,"round":1,"ref":"verify-report.md#final-verdict"}
+{"kind":"observation","category":"review-gap","code":"marker-rollback-r2","severity":"MEDIUM","task":null,"round":2,"ref":"verify-report.md#final-verdict"}
+{"kind":"observation","category":"spec-drift","code":"all-skipped-marker","severity":"MEDIUM","task":null,"round":3,"ref":"verify-report.md#final-verdict"}
