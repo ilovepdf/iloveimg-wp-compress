@@ -66,6 +66,20 @@ define( 'ILOVE_IMG_COMPRESS_UPLOAD_FOLDER', $ilove_img_compress_upload_path['bas
 define( 'ILOVE_IMG_COMPRESS_BACKUP_FOLDER', $ilove_img_compress_upload_path['basedir'] . '/iloveimg-backup/' );
 define( 'ILOVE_IMG_COMPRESS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 
+// Cross-plugin cooperation contract version.
+// Signals to the sibling watermark plugin that this build supports the
+// do_action('iloveimg_auto_process_done') handoff. Bump when the contract changes.
+define( 'ILOVE_IMG_COMPRESS_HANDOFF_VERSION', 1 );
+
+// Bounded auto-retry: maximum number of attempts and stepped backoff delays (seconds).
+define( 'ILOVE_IMG_COMPRESS_RETRY_MAX', 3 );
+define( 'ILOVE_IMG_COMPRESS_RETRY_DELAY_1', 60 );
+define( 'ILOVE_IMG_COMPRESS_RETRY_DELAY_2', 180 );
+define( 'ILOVE_IMG_COMPRESS_RETRY_DELAY_3', 300 );
+
+// Per-file processing notice transient TTL (~15 min to outlast the async upload→completion gap).
+define( 'ILOVE_IMG_COMPRESS_NOTICE_TTL', 900 );
+
 use Ilove_Img_Compress\Ilove_Img_Compress_Plugin;
 use Ilove_Img_Compress\Ilove_Img_Compress_Resources;
 use Ilove_Img_Compress\Ilove_Img_Compress_Serializer;
@@ -174,5 +188,19 @@ function ilove_img_compress_activate() {
 }
 
 register_activation_hook( __FILE__, 'ilove_img_compress_activate' );
+
+/**
+ * Deactivation function for the iLoveIMG Compress plugin.
+ *
+ * Clears any pending auto-retry cron events so no orphan jobs remain
+ * after deactivation.
+ *
+ * @since 1.0.0
+ */
+function ilove_img_compress_deactivate() {
+    wp_clear_scheduled_hook( 'iloveimg_compress_auto_retry' );
+}
+
+register_deactivation_hook( __FILE__, 'ilove_img_compress_deactivate' );
 
 new Ilove_Img_Compress_Plugin();

@@ -69,6 +69,9 @@ class Ilove_Img_Compress_Plugin {
         add_action( 'delete_attachment', array( $this, 'before_delete_attachment' ) );
         // Hide the backup meta keys from custom-field edits (admin meta box, AJAX, REST).
         add_filter( 'is_protected_meta', array( $this, 'protect_backup_meta' ), 10, 2 );
+        // Registered in the constructor (not admin_init) so it is present in admin-ajax and
+        // WP-Cron contexts, where admin_init never fires.
+        add_action( 'iloveimg_compress_auto_retry', array( $this, 'run_auto_retry' ), 10, 2 );
     }
 
     /**
@@ -557,6 +560,28 @@ class Ilove_Img_Compress_Plugin {
             </div>
             <?php
         }
+
+        // Option C: warn only when both auto-processes are on but cooperation cannot run.
+        // This happens when one plugin is too old to expose the handoff version constant.
+        // We never disable any toggle — the notice tells the user how to resolve the skew.
+        if (
+            (int) Ilove_Img_Compress_Resources::is_auto_compress() === 1
+            && self::check_iloveimg_plugins_is_activated()
+            && ! self::watermark_cooperation_ready()
+        ) {
+            $wm_opts    = json_decode( (string) get_option( 'iloveimg_options_watermark', '' ), true );
+            $auto_wm_on = is_array( $wm_opts ) && isset( $wm_opts['iloveimg_field_autowatermark'] );
+            if ( $auto_wm_on ) {
+                ?>
+                <div class="notice notice-warning is-dismissible">
+                    <p><strong>iLoveIMG</strong> - <?php esc_html_e( 'Both auto-compress and auto-watermark are enabled, but the plugins cannot coordinate because one is out of date. Update both plugins, or disable one auto-process, to avoid a transformation being skipped.', 'iloveimg' ); ?></p>
+                </div>
+                <?php
+            }
+        }
+
+        // Per-file processing notices written by the async worker (success/error per attachment).
+        self::render_and_clear_notices();
     }
 
     /**
@@ -635,6 +660,144 @@ class Ilove_Img_Compress_Plugin {
         }
 
         return $iloveimg_watermark_found;
+    }
+
+    // -------------------------------------------------------------------------
+    // Cross-plugin cooperation helpers (T1/T3 — auto-process dual-plugin fix)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Whether the sibling watermark plugin is active AND exposes the cooperation contract.
+     *
+     * Reuses check_iloveimg_plugins_is_activated() for the "active" check and adds the
+     * defined() guard so the C warning fires only when cooperation is impossible (version
+     * skew), not when both plugins are cooperating correctly.
+     *
+     * @since 1.0.0
+     * @return bool
+     */
+    public static function watermark_cooperation_ready(): bool {
+        return self::check_iloveimg_plugins_is_activated() && defined( 'ILOVE_IMG_WM_HANDOFF_VERSION' );
+    }
+
+    /**
+     * Append one per-file notice to the site-wide transient queue.
+     *
+     * Written by the async worker (no current user) and read on the next admin page
+     * load via show_notices() → render_and_clear_notices(). Mirrors ilovepdf-wp's
+     * Admin_Notice mechanism without adding a new file (YAGNI).
+     *
+     * @since 1.0.0
+     *
+     * @param string $message Plain-text message; will be escaped on output.
+     * @param string $type    Notice type: 'success' or 'error'.
+     */
+    public static function add_notice( string $message, string $type ): void {
+        $notices   = get_site_transient( 'iloveimg_compress_notices' );
+        $notices   = is_array( $notices ) ? $notices : array();
+        $notices[] = array(
+            'message' => $message,
+            'type'    => $type,
+        );
+        set_site_transient( 'iloveimg_compress_notices', $notices, ILOVE_IMG_COMPRESS_NOTICE_TTL );
+    }
+
+    /**
+     * Render and immediately clear the per-file notice queue.
+     *
+     * Called from show_notices() so notices appear on the next admin page load.
+     * Deletes the transient first to prevent double-display on concurrent page loads.
+     *
+     * @since 1.0.0
+     */
+    public static function render_and_clear_notices(): void {
+        $notices = get_site_transient( 'iloveimg_compress_notices' );
+        if ( ! is_array( $notices ) || empty( $notices ) ) {
+            return;
+        }
+        delete_site_transient( 'iloveimg_compress_notices' );
+        foreach ( $notices as $notice ) {
+            if ( ! is_array( $notice ) || ! isset( $notice['message'], $notice['type'] ) ) {
+                continue;
+            }
+            ?>
+            <?php // `inline` opts these out of WP core's common.js notice relocation (which otherwise moves them below the first .wrap h1/h2, e.g. the "Summary" heading); keeps them at the top of the page. ?>
+            <div class="ipdf-notice ilovepdf-base__layout-flex notice notice-<?php echo esc_attr( (string) $notice['type'] ); ?> is-dismissible inline">
+                <figure class="ipdf-logo ilovepdf-base__layout-flex ilovepdf-base__layout-items--center">
+                    <img src="<?php echo esc_url( ILOVE_IMG_COMPRESS_PLUGIN_URL . 'assets/images/logo.svg' ); ?>" alt="logo iloveimg" />
+                </figure>
+                <p><?php echo esc_html( (string) $notice['message'] ); ?></p>
+            </div>
+            <?php
+        }
+    }
+
+    /**
+     * Schedule one auto-retry cron event for the given attachment ID.
+     *
+     * Guarded by wp_next_scheduled so duplicate events are never registered.
+     * Backoff delays: 60s (attempt 1), 180s (attempt 2), 300s (attempt 3).
+     *
+     * @since 1.0.0
+     *
+     * @param int $id      Attachment ID.
+     * @param int $attempt Attempt number (1-indexed, clamped to RETRY_MAX).
+     */
+    public static function schedule_auto_retry( int $id, int $attempt = 1 ): void {
+        if ( $attempt > ILOVE_IMG_COMPRESS_RETRY_MAX ) {
+            return;
+        }
+        $delays = array(
+            1 => ILOVE_IMG_COMPRESS_RETRY_DELAY_1,
+            2 => ILOVE_IMG_COMPRESS_RETRY_DELAY_2,
+            3 => ILOVE_IMG_COMPRESS_RETRY_DELAY_3,
+        );
+        $delay  = isset( $delays[ $attempt ] ) ? $delays[ $attempt ] : ILOVE_IMG_COMPRESS_RETRY_DELAY_3;
+
+        if ( ! wp_next_scheduled( 'iloveimg_compress_auto_retry', array( $id, $attempt ) ) ) {
+            wp_schedule_single_event( time() + $delay, 'iloveimg_compress_auto_retry', array( $id, $attempt ) );
+        }
+    }
+
+    /**
+     * Cron callback: re-dispatch the compress worker for a parked attachment.
+     *
+     * Short-circuits without spending a credit when the attachment is already done
+     * (status 2 or result meta present). Reschedules the next attempt as a safety
+     * net if still within the retry budget.
+     *
+     * @since 1.0.0
+     *
+     * @param int $id      Attachment ID.
+     * @param int $attempt Current attempt number (1-indexed).
+     */
+    public function run_auto_retry( int $id, int $attempt ): void {
+        if ( ! $id ) {
+            return;
+        }
+
+        // Short-circuit: already done by status.
+        if ( 2 === (int) get_post_meta( $id, 'iloveimg_status_compress', true ) ) {
+            return;
+        }
+
+        // Short-circuit: result meta present (defense in depth, mirrors the compress() skip guard).
+        $stored = get_post_meta( $id, 'iloveimg_compress', true );
+        if ( is_array( $stored ) ) {
+            foreach ( $stored as $size_data ) {
+                if ( is_array( $size_data ) && isset( $size_data['compressed'] ) && (int) $size_data['compressed'] > 0 ) {
+                    return;
+                }
+            }
+        }
+
+        // Re-dispatch the async worker; the AJAX handler's skip guards prevent double-charging.
+        $this->async_compress( $id );
+
+        // Schedule the next retry as a net in case this dispatch is also lost.
+        if ( $attempt < ILOVE_IMG_COMPRESS_RETRY_MAX ) {
+            self::schedule_auto_retry( $id, $attempt + 1 );
+        }
     }
 
     /**

@@ -56,6 +56,9 @@ class Ilove_Img_Compress_Process {
 
         $images         = array();
         $file_mime_type = get_post_mime_type( $images_id );
+        // Pre-initialised so the catch block always has a defined string even if an
+        // exception fires before the attachment meta is reachable.
+        $filename = '';
 
         try {
 
@@ -101,6 +104,9 @@ class Ilove_Img_Compress_Process {
                 $this->secret_key     = $account['projects'][0]['secret_key'];
             }
 
+            // Resolved once here so all terminal-outcome paths (success, failure, catch) share it.
+            $filename = wp_basename( get_attached_file( $images_id ) );
+
             $files_processing = $wpdb->get_var( "SELECT COUNT(*) FROM $wpdb->postmeta WHERE meta_key = 'iloveimg_status_compress' AND meta_value = 1" ); // phpcs:ignore
 
             $image_watermark_processing = $wpdb->get_var( "SELECT COUNT(*) FROM $wpdb->postmeta WHERE meta_key = 'iloveimg_status_watermark' AND meta_value = 1 AND post_id =  " . $images_id ); // phpcs:ignore
@@ -122,10 +128,21 @@ class Ilove_Img_Compress_Process {
                 if ( is_wp_error( $backup ) ) {
                     update_post_meta( $images_id, 'iloveimg_status_compress', 0 );
                     delete_post_meta( $images_id, 'iloveimg_compress_started' );
+                    $backup_error_msg = $backup->get_error_message();
+                    do_action( 'iloveimg_auto_process_done', (int) $images_id, 'compress', false );
+                    Ilove_Img_Compress_Plugin::add_notice(
+                        sprintf(
+                            /* translators: 1: image filename; 2: error message */
+                            __( '%1$s: %2$s', 'iloveimg' ),
+                            $filename,
+                            $backup_error_msg
+                        ),
+                        'error'
+                    );
 
                     return array(
                         'error'     => true,
-                        'error_msg' => $backup->get_error_message(),
+                        'error_msg' => $backup_error_msg,
                     );
                 }
 
@@ -191,17 +208,34 @@ class Ilove_Img_Compress_Process {
                             $images[ $_size ]['compressed'] = $compressed_size;
                         } else {
                             // C1: Return a proper error array so callers that test $result['error'] behave correctly.
+                            $c1_error_msg = __( 'Compression API returned no result.', 'iloveimg' );
                             update_post_meta( $images_id, 'iloveimg_status_compress', 0 );
                             delete_post_meta( $images_id, 'iloveimg_compress_started' );
+                            do_action( 'iloveimg_auto_process_done', (int) $images_id, 'compress', false );
+                            Ilove_Img_Compress_Plugin::add_notice(
+                                sprintf(
+                                    /* translators: 1: image filename; 2: error message */
+                                    __( '%1$s: %2$s', 'iloveimg' ),
+                                    $filename,
+                                    $c1_error_msg
+                                ),
+                                'error'
+                            );
                             return array(
                                 'error'     => true,
-                                'error_msg' => __( 'Compression API returned no result.', 'iloveimg' ),
+                                'error_msg' => $c1_error_msg,
                             );
                         }
 					}
                 }
                 update_post_meta( $images_id, 'iloveimg_compress', $images );
                 update_post_meta( $images_id, 'iloveimg_status_compress', 2 ); // status compressed
+
+                do_action( 'iloveimg_auto_process_done', (int) $images_id, 'compress', true );
+                Ilove_Img_Compress_Plugin::add_notice(
+                    __( 'Image compressed successfully.', 'iloveimg' ),
+                    'success'
+                );
 
                 return array(
                     'error'  => false,
@@ -213,6 +247,8 @@ class Ilove_Img_Compress_Process {
                 // Stamp the started time so reset_if_stale() treats this queued row as fresh
                 // and does not immediately reset it to 0 — mirrors watermark's behaviour.
                 update_post_meta( $images_id, 'iloveimg_compress_started', time() );
+                // Schedule a bounded retry so a parked job is never permanently lost.
+                Ilove_Img_Compress_Plugin::schedule_auto_retry( (int) $images_id );
 
                 return array(
                     'error'     => true,
@@ -229,6 +265,17 @@ class Ilove_Img_Compress_Process {
             if ( 401 === $e->getCode() ) {
                 $error_msg = __( 'Check your plugin credentials. If you deleted a project in your iLoveAPI account, try switching projects to correctly store your API keys.', 'iloveimg' );
             }
+
+            do_action( 'iloveimg_auto_process_done', (int) $images_id, 'compress', false );
+            Ilove_Img_Compress_Plugin::add_notice(
+                sprintf(
+                    /* translators: 1: image filename; 2: error message */
+                    __( '%1$s: %2$s', 'iloveimg' ),
+                    $filename,
+                    $error_msg
+                ),
+                'error'
+            );
 
             return array(
                 'error'     => true,
