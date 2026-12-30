@@ -17,6 +17,8 @@
             <properties>
                 <property name="prefixes" type="array">
                     <element value="ilove_img"/>
+                    <!-- Cross-plugin coordination hooks use the shared iloveimg prefix. -->
+                    <element value="iloveimg"/>
                 </property>
             </properties>
         </rule>
