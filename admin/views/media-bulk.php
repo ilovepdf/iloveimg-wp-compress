@@ -14,7 +14,7 @@ $ilove_img_test_list_table->prepare_items();
 
 ?>
 <?php // phpcs:disable WordPress.Security.NonceVerification.Recommended -- Display-only counts, no action is taken. ?>
-<div class="wrap iloveimg_settings" data-deleted="<?php echo esc_attr( isset( $_GET['deleted'] ) ? absint( wp_unslash( $_GET['deleted'] ) ) : 0 ); ?>" data-delete-failed="<?php echo esc_attr( isset( $_GET['delete_failed'] ) ? absint( wp_unslash( $_GET['delete_failed'] ) ) : 0 ); ?>">
+<div class="wrap iloveimg_settings" data-deleted="<?php echo isset( $_GET['deleted'] ) ? absint( wp_unslash( $_GET['deleted'] ) ) : 0; ?>" data-delete-failed="<?php echo isset( $_GET['delete_failed'] ) ? absint( wp_unslash( $_GET['delete_failed'] ) ) : 0; ?>">
 <?php // phpcs:enable WordPress.Security.NonceVerification.Recommended ?>
     <img src="<?php echo esc_url( ILOVE_IMG_COMPRESS_PLUGIN_URL . 'assets/images/logo.svg' ); ?>" class="logo" />
     <div class="iloveimg_settings__overview">
