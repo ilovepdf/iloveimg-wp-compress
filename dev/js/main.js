@@ -1,6 +1,6 @@
 import { compressImage, statusCompressing, compressAll, attachCompressingPoller, initTimesIntervals } from './compress';
 import { initClearBackup, initRestoreAllFiles, initRestoreFile } from './common/backup';
-import { initBulkQueue, initOwnPageBulkQueue } from './bulk';
+import { initBulkQueue, initOwnPageBulkQueue, initDeleteResultNotice } from './bulk';
 
 (function ($) {
 	var adminpage = '';
@@ -38,6 +38,7 @@ import { initBulkQueue, initOwnPageBulkQueue } from './bulk';
 
 			// Intercept the own-page bulk-action form to run compression client-side.
 			initOwnPageBulkQueue();
+			initDeleteResultNotice();
 			break;
 	}
 
