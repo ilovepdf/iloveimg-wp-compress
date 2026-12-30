@@ -1,5 +1,5 @@
 import { _x, _n, sprintf } from '@wordpress/i18n';
-import { createDialogComponent } from '../../components';
+import { createDialogComponent, showAdminNotice } from '../../components';
 
 const getErrorMessage = (jqXHR) => {
 	const data = jqXHR && jqXHR.responseJSON && jqXHR.responseJSON.data;
@@ -9,28 +9,29 @@ const getErrorMessage = (jqXHR) => {
 	return _x('The images could not be restored. Please try again.', 'error message', 'iloveimg');
 };
 
-const showResult = (element, summary, failed) => {
-	element.parent().find('.iloveimg-restore-result').remove();
-
-	const result = jQuery('<div class="iloveimg-restore-result"></div>');
-	result.append(jQuery('<p></p>').text(summary));
-
-	if (failed.length > 0) {
-		const list = jQuery('<ul></ul>');
-		failed.forEach((item) => {
-			list.append(jQuery('<li></li>').text(`${item.id}: ${item.message}`));
-		});
-		result.append(list);
-	}
-
-	element.parent().append(result);
-};
-
 /**
  * Restore images in batches, following the server cursor until it reports done.
+ * The spinner is shown before the first batch and hidden only at the terminal state.
  */
-const restoreBatches = (element) => {
-	const failed = [];
+const restoreBatches = (element, spinner) => {
+	const allRestored = [];
+	const allFailed = [];
+
+	const disableBothButtons = () => {
+		document.getElementById('iloveimg_restore_all')?.setAttribute('disabled', 'disabled');
+		document.getElementById('iloveimg_clear_backup')?.setAttribute('disabled', 'disabled');
+	};
+
+	const zeroSizeSpan = () => {
+		const sizeSpan = document.getElementById('iloveimg-backup-folder-size');
+		if (sizeSpan) {
+			const text = sizeSpan.textContent;
+			const colonIndex = text.indexOf(':');
+			if (colonIndex !== -1) {
+				sizeSpan.textContent = text.substring(0, colonIndex + 1) + ' 0 MB';
+			}
+		}
+	};
 
 	const requestBatch = (cursor) => {
 		jQuery.ajax({
@@ -43,34 +44,70 @@ const restoreBatches = (element) => {
 			},
 			success: function (response) {
 				if (!response || !response.success || !response.data) {
+					if (spinner) {
+						spinner.style.display = 'none';
+					}
+					// R1 (H1): re-enable button so the user is not permanently stuck.
 					element.removeAttr('disabled');
-					showResult(element, getErrorMessage({ responseJSON: response }), failed);
+					showAdminNotice(getErrorMessage({ responseJSON: response }), 'error');
 					return;
 				}
 
+				if (Array.isArray(response.data.restored_files)) {
+					allRestored.push(...response.data.restored_files);
+				}
 				if (Array.isArray(response.data.failed)) {
-					failed.push(...response.data.failed);
+					allFailed.push(...response.data.failed);
 				}
 
 				if (!response.data.done) {
+					// Keep spinner visible and continue with the next batch.
 					requestBatch(response.data.cursor);
 					return;
 				}
 
-				element.removeAttr('disabled');
-				if (failed.length === 0) {
-					location.reload();
-					return;
+				// Terminal state: hide spinner and render all notices at once.
+				if (spinner) {
+					spinner.style.display = 'none';
 				}
-				showResult(
-					element,
-					sprintf(_n('%d image could not be restored.', '%d images could not be restored.', failed.length, 'iloveimg'), failed.length),
-					failed
-				);
+
+				// R2 (H2): only disable buttons and zero span when something was actually
+				// restored or when the backup is genuinely empty (no errors either).
+				// If every file failed, leave the buttons enabled so the user can retry.
+				if (allRestored.length > 0) {
+					const names = allRestored.map((f) => f.name).join(', ');
+					const message = sprintf(
+						/* translators: 1: count of restored files, 2: comma-separated filenames */
+						_n('%d file restored: %s', '%d files restored: %s', allRestored.length, 'iloveimg'),
+						allRestored.length,
+						names
+					);
+					showAdminNotice(message, 'success');
+					disableBothButtons();
+					zeroSizeSpan();
+				} else if (allFailed.length === 0) {
+					// done=true but nothing restored and nothing failed (empty backup).
+					showAdminNotice(
+						_x('No files were found to restore.', 'notice', 'iloveimg'),
+						'info'
+					);
+					disableBothButtons();
+					zeroSizeSpan();
+				}
+				// else: some files failed and none succeeded — leave buttons enabled for retry.
+
+				allFailed.forEach((item) => {
+					const name = item.name || String(item.id);
+					showAdminNotice(name + ': ' + item.message, 'error');
+				});
 			},
 			error: function (jqXHR) {
+				if (spinner) {
+					spinner.style.display = 'none';
+				}
+				// R1 (H1): re-enable button on network/HTTP error so the user can retry.
 				element.removeAttr('disabled');
-				showResult(element, getErrorMessage(jqXHR), failed);
+				showAdminNotice(getErrorMessage(jqXHR), 'error');
 			},
 		});
 	};
@@ -107,7 +144,12 @@ export const initRestoreAllFiles = () => {
 			dialogElem.close();
 			dialogElem.remove();
 
-			restoreBatches(element);
+			const spinner = document.querySelector('.iloveimg-backup-spinner');
+			if (spinner) {
+				spinner.style.display = 'inline';
+			}
+
+			restoreBatches(element, spinner);
 		});
 
 		btnCloseDialog.addEventListener('click', (e) => {
